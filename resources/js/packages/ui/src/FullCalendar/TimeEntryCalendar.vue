@@ -300,7 +300,13 @@ const {
 } = usePlanLinks({
     planItems: () => visiblePlanItems.value,
     containerRef: gridAreaRef,
-    enabled: () => showPlan.value && showTracked.value,
+    enabled: () =>
+        showPlan.value &&
+        showTracked.value &&
+        !showPlanItemModal.value &&
+        !showLinkModal.value &&
+        !showEditTimeEntryModal.value &&
+        !showCreateTimeEntryModal.value,
 });
 
 /** The live version of the item in the dialog, so that tracking or linking is reflected right away. */
@@ -604,6 +610,10 @@ watch(
 );
 
 onMounted(() => {
+    // Fork: two columns for seven days do not fit a phone, so small screens start with the day view
+    if (planEnabled.value && typeof window !== 'undefined' && window.innerWidth < 640) {
+        activeView.value = 'timeGridDay';
+    }
     scrollToCurrentTime();
     emitDatesChange();
     currentTimeInterval = setInterval(() => {
@@ -824,12 +834,13 @@ function getEventDurationSeconds(dayEvent: DayEvent, dayStr: string): number {
                             <div
                                 class="grid flex-1 min-w-0"
                                 :style="{
-                                    gridTemplateColumns: 'repeat(' + viewDays.length + ', 1fr)',
+                                    gridTemplateColumns:
+                                        'repeat(' + viewDays.length + ', minmax(0, 1fr))',
                                 }">
                                 <div
                                     v-for="day in viewDays"
                                     :key="day.format('YYYY-MM-DD')"
-                                    class="fc-col-header-cell border-r border-border px-2 py-3 bg-default-background text-center"
+                                    class="fc-col-header-cell min-w-0 border-r border-border px-2 py-3 bg-default-background text-center"
                                     :class="{
                                         'bg-secondary': isToday(day),
                                         'fc-day-today': isToday(day),
@@ -844,7 +855,10 @@ function getEventDurationSeconds(dayEvent: DayEvent, dayStr: string): number {
                                         " />
                                     <div
                                         v-if="showPlan && showTracked"
-                                        class="grid grid-cols-2 text-[0.625rem] uppercase tracking-wide text-muted-foreground mt-1 -mb-2"
+                                        class="grid-cols-2 text-[0.625rem] uppercase tracking-wide text-muted-foreground mt-1 -mb-2"
+                                        :class="
+                                            activeView === 'timeGridDay' ? 'grid' : 'hidden sm:grid'
+                                        "
                                         data-testid="plan_column_labels">
                                         <span>Plan</span>
                                         <span>Tracked</span>
@@ -1072,7 +1086,7 @@ function getEventDurationSeconds(dayEvent: DayEvent, dayStr: string): number {
                                     </div>
                                     <svg
                                         v-if="planLinkLines.length > 0"
-                                        class="absolute inset-0 w-full h-full pointer-events-none z-[70] overflow-visible"
+                                        class="absolute inset-0 w-full h-full pointer-events-none z-[31] overflow-visible"
                                         data-testid="plan_link_lines"
                                         aria-hidden="true">
                                         <path
@@ -1247,7 +1261,7 @@ function getEventDurationSeconds(dayEvent: DayEvent, dayStr: string): number {
     box-shadow:
         0 0 0 2px #3b82f6,
         var(--theme-shadow-dropdown);
-    z-index: 60 !important;
+    z-index: 30 !important;
 }
 .fc-event.fc-event-linked::after {
     content: '';

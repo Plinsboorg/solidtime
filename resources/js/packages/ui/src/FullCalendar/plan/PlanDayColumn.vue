@@ -175,7 +175,7 @@ const emit = defineEmits<{
     box-shadow:
         0 0 0 2px #3b82f6,
         var(--theme-shadow-dropdown);
-    z-index: 60 !important;
+    z-index: 30 !important;
 }
 .fc-plan-item-dimmed {
     opacity: 0.35;

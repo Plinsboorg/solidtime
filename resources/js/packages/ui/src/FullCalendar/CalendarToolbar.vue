@@ -21,7 +21,8 @@ const emit = defineEmits<{
 </script>
 
 <template>
-    <div class="flex items-center justify-between bg-default-background px-2 py-1.5">
+    <div
+        class="flex flex-wrap items-center justify-between gap-y-1 bg-default-background px-2 py-1.5">
         <DateRangeNavigator
             :label="rangeLabel"
             trigger-test-id="calendar-title"
