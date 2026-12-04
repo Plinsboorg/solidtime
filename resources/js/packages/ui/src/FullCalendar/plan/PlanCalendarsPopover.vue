@@ -327,10 +327,10 @@ function syncedLabel(calendar: PlanCalendar): string {
                         data-testid="plan_calendar_url"
                         placeholder="https://…/basic.ics" />
                     <div class="text-xs text-muted-foreground">
-                        The private iCal address of the calendar. Google: Settings → your calendar →
-                        “Secret address in iCal format”. Zoho: Calendar settings → Share → private
-                        iCal URL. The address is stored encrypted and is not shown again. Events are
-                        read-only here.
+                        The private iCal address of the calendar (in Google Calendar: Settings → the
+                        calendar → “Secret address in iCal format”; in Zoho Calendar: the private
+                        iCal URL in the sharing settings). It is stored encrypted and not shown
+                        again. The events are read-only here.
                     </div>
                 </Field>
                 <Field>
