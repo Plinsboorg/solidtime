@@ -9,6 +9,11 @@
 
 solidtime is a modern open-source time tracking application for Freelancers and Agencies.
 
+> **This is a fork.** It adds a Plan column to the calendar: calendar events (imported read-only from Zoho, Google
+> and other iCal feeds, or created here) next to the tracked time, "Track this" to turn a plan item into a linked
+> time entry, and an MCP server so an agent can read and edit both columns. See
+> [docs/fork/plan-column.md](docs/fork/plan-column.md). Upstream is [solidtime-io/solidtime](https://github.com/solidtime-io/solidtime).
+
 ## Features
 
  - Time tracking: Track your time with a modern and easy-to-use interface

@@ -48,6 +48,17 @@ class Kernel extends ConsoleKernel
             ->when(fn (): bool => config('scheduling.tasks.self_hosting_database_consistency'))
             ->everySixHours();
 
+        // Fork: read-only import of the iCal feeds of plan calendars
+        $schedule->command('plan:sync-calendars')
+            ->cron('*/'.max(1, min(59, (int) config('plan.ics.sync_interval_minutes'))).' * * * *')
+            ->withoutOverlapping(30)
+            ->onOneServer();
+
+        $schedule->command('plan:extend-series')
+            ->dailyAt('03:17')
+            ->withoutOverlapping(30)
+            ->onOneServer();
+
         $schedule->command('heartbeat:send')
             ->when(fn (): bool => filled(config('heartbeat.scheduler_url')) || filled(config('heartbeat.queue_url')))
             ->everyMinute()

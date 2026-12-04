@@ -75,7 +75,8 @@ export function useCalendarGrid(
 
     function getDayColumnBounds(): { dateStr: string; left: number; right: number }[] {
         if (!rootRef.value) return [];
-        const cols = rootRef.value.querySelectorAll<HTMLElement>('.fc-timegrid-col');
+        // A day can hold two columns (Plan and Tracked), `.fc-day-bounds` wraps both
+        const cols = rootRef.value.querySelectorAll<HTMLElement>('.fc-day-bounds');
         const bounds: { dateStr: string; left: number; right: number }[] = [];
         cols.forEach((col) => {
             const rect = col.getBoundingClientRect();

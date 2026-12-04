@@ -10,6 +10,8 @@ use App\Models\Member;
 use App\Models\Organization;
 use App\Models\OrganizationInvitation;
 use App\Models\Passport\Token;
+use App\Models\PlanCalendar;
+use App\Models\PlanItem;
 use App\Models\Project;
 use App\Models\ProjectMember;
 use App\Models\Tag;
@@ -71,6 +73,8 @@ class AppServiceProvider extends ServiceProvider
             'membership' => Member::class,
             'organization' => Organization::class,
             'organization-invitation' => OrganizationInvitation::class,
+            'plan-calendar' => PlanCalendar::class,
+            'plan-item' => PlanItem::class,
             'project' => Project::class,
             'project-member' => ProjectMember::class,
             'tag' => Tag::class,
