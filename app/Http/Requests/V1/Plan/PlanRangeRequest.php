@@ -22,6 +22,11 @@ class PlanRangeRequest extends BaseFormRequest
     public function rules(): array
     {
         return [
+            // Return the deleted plan items of the range instead of the existing ones
+            'deleted' => [
+                'string',
+                'in:true,false',
+            ],
             // Start of the range (Format: "Y-m-d\TH:i:s\Z", UTC timezone). Convert the user's local day boundary to UTC first
             'start' => [
                 'required',

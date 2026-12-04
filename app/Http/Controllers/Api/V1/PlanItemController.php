@@ -15,6 +15,7 @@ use App\Http\Resources\V1\Plan\PlanCalendarResource;
 use App\Http\Resources\V1\Plan\PlanItemCollection;
 use App\Http\Resources\V1\Plan\PlanItemResource;
 use App\Http\Resources\V1\TimeEntry\TimeEntryResource;
+use App\Models\Audit;
 use App\Models\Organization;
 use App\Models\PlanCalendar;
 use App\Models\PlanItem;
@@ -56,6 +57,7 @@ class PlanItemController extends Controller
      * Returns the items of your Plan column that overlap the range from `start` (inclusive) to `end` (exclusive), ordered by start.
      * Plan items are what is supposed to happen (calendar events and reminders); they never count as tracked time.
      * `time_entry_ids` lists the time entries that were tracked for an item. Items of hidden calendars are included.
+     * With `deleted=true` the deleted items of the range are returned instead (they can be restored).
      * Plan items are private: you only ever get your own.
      *
      * @throws AuthorizationException
@@ -66,7 +68,8 @@ class PlanItemController extends Controller
     {
         $this->authorizePlan($organization, 'time-entries:view:own');
 
-        $items = PlanItem::query()
+        $query = $request->boolean('deleted') ? PlanItem::onlyTrashed() : PlanItem::query();
+        $items = $query
             ->ownedBy($this->user(), $organization)
             ->overlapping($request->getStart(), $request->getEnd())
             ->with('timeEntries:id')
@@ -303,6 +306,64 @@ class PlanItemController extends Controller
         $planItem->delete();
 
         return response()->json(null, 204);
+    }
+
+    /**
+     * Restore deleted plan item
+     *
+     * Brings a deleted plan item back, including its links to time entries.
+     *
+     * @throws AuthorizationException
+     *
+     * @operationId restorePlanItem
+     */
+    public function restore(Organization $organization, PlanItem $planItem): PlanItemResource
+    {
+        $this->authorizePlan($organization, 'time-entries:update:own', $planItem);
+
+        if ($planItem->trashed()) {
+            $planItem->restore();
+        }
+
+        return new PlanItemResource($planItem->load('timeEntries:id'));
+    }
+
+    /**
+     * Get history of plan item
+     *
+     * The recorded changes of a plan item, newest first: what was changed (old and new values), when,
+     * and through which client (`user_agent`; requests of an agent carry the user agent of the agent).
+     * Changes made by the import of an external calendar are not recorded.
+     * The history is only recorded when auditing is enabled on the server (`AUDITING_ENABLED=true`).
+     *
+     * @return array{data: array<int, array{event: string, old_values: array<string, mixed>, new_values: array<string, mixed>, actor_id: string|null, user_agent: string|null, created_at: string|null}>}
+     *
+     * @throws AuthorizationException
+     *
+     * @operationId getPlanItemHistory
+     */
+    public function history(Organization $organization, PlanItem $planItem): array
+    {
+        $this->authorizePlan($organization, 'time-entries:view:own', $planItem);
+
+        $audits = Audit::query()
+            ->where('auditable_type', '=', $planItem->getMorphClass())
+            ->where('auditable_id', '=', $planItem->getKey())
+            ->orderByDesc('created_at')
+            ->orderByDesc('id')
+            ->limit(200)
+            ->get();
+
+        return [
+            'data' => $audits->map(fn (Audit $audit): array => [
+                'event' => (string) $audit->event,
+                'old_values' => (array) $audit->old_values,
+                'new_values' => (array) $audit->new_values,
+                'actor_id' => $audit->actor_id,
+                'user_agent' => $audit->user_agent,
+                'created_at' => $audit->created_at?->toIso8601ZuluString(),
+            ])->all(),
+        ];
     }
 
     /**

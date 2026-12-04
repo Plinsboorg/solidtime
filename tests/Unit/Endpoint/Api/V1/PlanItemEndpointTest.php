@@ -460,6 +460,59 @@ class PlanItemEndpointTest extends ApiEndpointTestAbstract
         $response->assertJsonPath('data.time_entries.1.plan_item_id', $item->getKey());
     }
 
+    public function test_deleted_items_can_be_listed_and_restored_with_their_links(): void
+    {
+        $data = $this->createUserWithPermission(self::OWN_PERMISSIONS);
+        $item = PlanItem::factory()->forMember($data->member)->between(Carbon::parse('2026-01-05 10:00'), Carbon::parse('2026-01-05 11:00'))->create();
+        $foreign = PlanItem::factory()->forMember($data->ownerMember)->between(Carbon::parse('2026-01-05 10:00'), Carbon::parse('2026-01-05 11:00'))->create();
+        $foreign->delete();
+        $timeEntry = TimeEntry::factory()->forMember($data->member)->create();
+        app(PlanService::class)->link($item, $timeEntry);
+        Passport::actingAs($data->user);
+        $this->deleteJson(route('api.v1.plan-items.destroy', [$data->organization->getKey(), $item->getKey()]))->assertStatus(204);
+
+        $deleted = $this->getJson(route('api.v1.plan-items.index', [
+            $data->organization->getKey(),
+            'start' => '2026-01-05T00:00:00Z',
+            'end' => '2026-01-06T00:00:00Z',
+            'deleted' => 'true',
+        ]));
+        $restored = $this->postJson(route('api.v1.plan-items.restore', [$data->organization->getKey(), $item->getKey()]));
+
+        $deleted->assertStatus(200)->assertJsonCount(1, 'data')->assertJsonPath('data.0.id', $item->getKey());
+        $restored->assertStatus(200)->assertJsonPath('data.time_entry_ids', [$timeEntry->getKey()]);
+        $this->assertNotSoftDeleted($item);
+        $this->postJson(route('api.v1.plan-items.restore', [$data->organization->getKey(), $foreign->getKey()]))->assertForbidden();
+        $this->assertSoftDeleted($foreign);
+    }
+
+    public function test_history_endpoint_returns_recorded_changes_of_own_item_only(): void
+    {
+        $data = $this->createUserWithPermission(self::OWN_PERMISSIONS);
+        $foreign = PlanItem::factory()->forMember($data->ownerMember)->create();
+        Passport::actingAs($data->user);
+        $id = $this->postJson(route('api.v1.plan-items.store', [$data->organization->getKey()]), [
+            'title' => 'First title',
+            'start' => '2026-01-05T09:00:00Z',
+            'end' => '2026-01-05T10:00:00Z',
+        ])->json('data.id');
+        $this->withHeader('User-Agent', 'my-agent/1.0')->putJson(route('api.v1.plan-items.update', [$data->organization->getKey(), $id]), [
+            'title' => 'Second title',
+        ])->assertStatus(200);
+
+        $response = $this->getJson(route('api.v1.plan-items.history', [$data->organization->getKey(), $id]));
+
+        $response->assertStatus(200);
+        $response->assertJsonCount(2, 'data');
+        $response->assertJsonPath('data.0.event', 'updated');
+        $response->assertJsonPath('data.0.old_values.title', 'First title');
+        $response->assertJsonPath('data.0.new_values.title', 'Second title');
+        $response->assertJsonPath('data.0.user_agent', 'my-agent/1.0');
+        $response->assertJsonPath('data.0.actor_id', $data->user->getKey());
+        $response->assertJsonPath('data.1.event', 'created');
+        $this->getJson(route('api.v1.plan-items.history', [$data->organization->getKey(), $foreign->getKey()]))->assertForbidden();
+    }
+
     public function test_plan_items_never_count_as_tracked_time(): void
     {
         $data = $this->createUserWithPermission(array_merge(self::OWN_PERMISSIONS, ['time-entries:view:all']));
