@@ -36,7 +36,15 @@ import type {
     Task,
     TimeEntry,
 } from '@/packages/api/src';
-import type { PlanCalendar, PlanItem, PlanItemBody } from './planTypes';
+import type { PlanCalendar, PlanItem, PlanItemBody, PlanScope } from './planTypes';
+import {
+    buildRule,
+    describeRepeat,
+    emptyRepeatForm,
+    parseRule,
+    type RepeatEnd,
+    type RepeatKind,
+} from './planRecurrence';
 import { toApiDate } from './usePlanInteractions';
 
 const show = defineModel('show', { default: false });
@@ -60,7 +68,7 @@ const props = defineProps<{
     organizationBillableRate: number | null;
     createItem: (body: PlanItemBody) => Promise<PlanItem | undefined>;
     updateItem: (id: string, body: PlanItemBody) => Promise<PlanItem | undefined>;
-    deleteItem: (id: string) => Promise<void>;
+    deleteItem: (id: string, scope?: PlanScope) => Promise<void>;
     trackItem: (id: string) => Promise<void>;
     linkTimeEntry: (planItemId: string, timeEntryId: string) => Promise<void>;
     unlinkTimeEntry: (planItemId: string, timeEntryId: string) => Promise<void>;
@@ -107,6 +115,38 @@ const endDate = ref('');
 let categoryTouched = false;
 let initializing = false;
 
+// Recurrence
+const repeat = ref(emptyRepeatForm());
+const scope = ref<PlanScope>('this');
+const isSeries = computed(() => !!props.item?.series_id);
+const repeatKinds: RepeatKind[] = [
+    'none',
+    'daily',
+    'weekdays',
+    'weekly',
+    'biweekly',
+    'monthly',
+    'yearly',
+];
+const repeatOptions = computed(() => {
+    const start = form.value.all_day
+        ? getDayJsInstance().utc(`${startDate.value || '2026-01-01'}T00:00:00Z`)
+        : getLocalizedDayJs(localStart.value);
+    const kinds =
+        repeat.value.kind === 'custom' ? [...repeatKinds, 'custom' as RepeatKind] : repeatKinds;
+    return kinds.map((kind) => ({
+        value: kind,
+        label: describeRepeat(kind, start.format('dddd'), start.date()),
+    }));
+});
+const repeatEndOptions: { value: RepeatEnd; label: string }[] = [
+    { value: 'never', label: 'No end' },
+    { value: 'until', label: 'Until a date' },
+    { value: 'count', label: 'A number of times' },
+];
+const currentRule = computed(() => buildRule(repeat.value));
+const ruleChanged = computed(() => (currentRule.value ?? null) !== (props.item?.rrule ?? null));
+
 const isExternal = computed(() => props.item?.is_external ?? false);
 const isEditing = computed(() => props.item !== null);
 const localCalendars = computed(() => props.calendars.filter((c) => c.source === 'local'));
@@ -117,6 +157,8 @@ const itemCalendar = computed(() =>
 function reset() {
     initializing = true;
     categoryTouched = false;
+    scope.value = 'this';
+    repeat.value = parseRule(props.item?.rrule ?? null);
     const item = props.item;
     if (item) {
         form.value = {
@@ -295,6 +337,11 @@ function buildBody(): PlanItemBody {
         // Imported items: only the tracking category and the reminder are ours to change
         return categoryTouched ? { ...category, reminders } : { reminders };
     }
+    if (repeat.value.end === 'until' && !repeat.value.until) {
+        repeat.value.until = form.value.all_day
+            ? startDate.value
+            : getLocalizedDayJs(localStart.value).add(1, 'month').format('YYYY-MM-DD');
+    }
     const body: PlanItemBody = {
         title: form.value.title.trim(),
         description: form.value.description.trim() || null,
@@ -320,6 +367,12 @@ function buildBody(): PlanItemBody {
     // Without a change the item keeps following the default category of its calendar
     if (categoryTouched) {
         Object.assign(body, category);
+    }
+    if (ruleChanged.value) {
+        body.rrule = currentRule.value;
+    }
+    if (isSeries.value && scope.value !== 'this') {
+        body.scope = scope.value;
     }
     return body;
 }
@@ -349,7 +402,7 @@ async function submit() {
 
 async function remove() {
     if (!props.item) return;
-    await props.deleteItem(props.item.id);
+    await props.deleteItem(props.item.id, isSeries.value ? scope.value : undefined);
     show.value = false;
 }
 
@@ -468,6 +521,62 @@ async function link() {
                     v-model:start="localStart"
                     v-model:end="localEnd"
                     class="pt-4"></TimeRangeFields>
+
+                <div
+                    class="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-4"
+                    data-testid="plan_item_repeat">
+                    <Field>
+                        <FieldLabel>Repeat</FieldLabel>
+                        <Select v-model="repeat.kind">
+                            <SelectTrigger data-testid="plan_item_repeat_kind">
+                                <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                                <SelectItem
+                                    v-for="option in repeatOptions"
+                                    :key="option.value"
+                                    :value="option.value">
+                                    {{ option.label }}
+                                </SelectItem>
+                            </SelectContent>
+                        </Select>
+                    </Field>
+                    <Field v-if="repeat.kind !== 'none' && repeat.kind !== 'custom'">
+                        <FieldLabel>Ends</FieldLabel>
+                        <div class="flex items-center gap-2">
+                            <Select v-model="repeat.end">
+                                <SelectTrigger>
+                                    <SelectValue />
+                                </SelectTrigger>
+                                <SelectContent>
+                                    <SelectItem
+                                        v-for="option in repeatEndOptions"
+                                        :key="option.value"
+                                        :value="option.value">
+                                        {{ option.label }}
+                                    </SelectItem>
+                                </SelectContent>
+                            </Select>
+                            <input
+                                v-if="repeat.end === 'until'"
+                                v-model="repeat.until"
+                                type="date"
+                                class="h-9 min-w-0 flex-1 rounded-md border border-input-border bg-input-background px-2 text-sm text-text-primary" />
+                            <input
+                                v-if="repeat.end === 'count'"
+                                v-model.number="repeat.count"
+                                type="number"
+                                min="1"
+                                max="730"
+                                class="h-9 w-20 rounded-md border border-input-border bg-input-background px-2 text-sm text-text-primary" />
+                        </div>
+                    </Field>
+                    <div
+                        v-if="repeat.kind === 'custom'"
+                        class="text-xs text-muted-foreground self-end pb-2 break-all">
+                        {{ repeat.custom }}
+                    </div>
+                </div>
 
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-4">
                     <Field>
@@ -607,6 +716,34 @@ async function link() {
                         </SelectContent>
                     </Select>
                 </Field>
+            </div>
+
+            <div v-if="isSeries && !isExternal" class="pt-4" data-testid="plan_item_scope">
+                <div class="text-xs font-medium text-muted-foreground pb-1">
+                    This item repeats. Save or delete:
+                </div>
+                <div class="flex flex-wrap gap-x-4 gap-y-1">
+                    <label
+                        v-for="option in [
+                            { value: 'this', label: 'Only this one' },
+                            { value: 'following', label: 'This and the following' },
+                            { value: 'all', label: 'All' },
+                        ]"
+                        :key="option.value"
+                        class="flex items-center gap-2 cursor-pointer">
+                        <input
+                            v-model="scope"
+                            type="radio"
+                            name="plan_item_scope"
+                            :value="option.value"
+                            :data-testid="'plan_item_scope_' + option.value" />
+                        <span>{{ option.label }}</span>
+                    </label>
+                </div>
+                <div v-if="ruleChanged" class="text-xs text-muted-foreground pt-1">
+                    The changed repetition applies from this one on; later ones are replaced (those
+                    with tracked time are kept as single items).
+                </div>
             </div>
 
             <!-- Plan → Tracked -->

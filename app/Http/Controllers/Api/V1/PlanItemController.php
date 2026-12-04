@@ -20,6 +20,7 @@ use App\Models\Organization;
 use App\Models\PlanCalendar;
 use App\Models\PlanItem;
 use App\Models\TimeEntry;
+use App\Service\Plan\PlanSeriesService;
 use App\Service\Plan\PlanService;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Http\JsonResponse;
@@ -27,6 +28,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
+use InvalidArgumentException;
 
 /**
  * Plan items are private: every endpoint only ever sees the items of the authenticated user.
@@ -37,7 +39,7 @@ class PlanItemController extends Controller
     /**
      * Fields of an imported item that come from the external calendar and can not be changed here.
      */
-    private const array EXTERNAL_FIELDS = ['title', 'description', 'location', 'url', 'start', 'end', 'all_day', 'kind', 'calendar_id'];
+    private const array EXTERNAL_FIELDS = ['title', 'description', 'location', 'url', 'start', 'end', 'all_day', 'kind', 'calendar_id', 'rrule'];
 
     /**
      * @throws AuthorizationException
@@ -166,13 +168,15 @@ class PlanItemController extends Controller
      * Creates an event or reminder in one of your local plan calendars (your default calendar when `calendar_id` is omitted).
      * Without a tracking category (project, task, tags, billable) the item gets the default category of its calendar.
      * A plan item never counts as tracked time; use "track" to create a time entry from it.
+     * With `rrule` the item repeats: it is the first occurrence, and every further occurrence is created as a plan item of its own.
      *
-     * @throws AuthorizationException
+     * @throws AuthorizationException|ValidationException
      *
      * @operationId createPlanItem
      */
-    public function store(Organization $organization, PlanItemStoreRequest $request, PlanService $planService): PlanItemResource
+    public function store(Organization $organization, PlanItemStoreRequest $request, PlanService $planService, PlanSeriesService $seriesService): PlanItemResource
     {
+        $rule = $this->rule($request, $seriesService);
         $this->authorizePlan($organization, 'time-entries:create:own');
         $user = $this->user();
 
@@ -213,6 +217,10 @@ class PlanItemController extends Controller
         $item->organization()->associate($organization);
         $item->save();
 
+        if ($rule !== null) {
+            $seriesService->startSeries($item, $rule);
+        }
+
         return new PlanItemResource($item->load('timeEntries:id'));
     }
 
@@ -223,14 +231,19 @@ class PlanItemController extends Controller
      * Changing or moving a plan item never changes the time entries that are linked to it.
      * Items that are imported from an external calendar (`is_external`) are read-only except for
      * their tracking category (`project_id`, `task_id`, `tags`, `billable`) and `reminders`.
+     * For an occurrence of a recurring item, `scope` decides whether the change applies to this occurrence only,
+     * to this and the following occurrences, or to all of them (a changed time is applied as the same shift).
      *
      * @throws AuthorizationException|PlanItemIsReadOnlyApiException|ValidationException
      *
      * @operationId updatePlanItem
      */
-    public function update(Organization $organization, PlanItem $planItem, PlanItemUpdateRequest $request): PlanItemResource
+    public function update(Organization $organization, PlanItem $planItem, PlanItemUpdateRequest $request, PlanSeriesService $seriesService): PlanItemResource
     {
         $this->authorizePlan($organization, 'time-entries:update:own', $planItem);
+        $scope = (string) $request->input('scope', PlanSeriesService::SCOPE_THIS);
+        $originalStart = $planItem->start->copy();
+        $originalDuration = (int) $planItem->start->diffInSeconds($planItem->end);
 
         if ($planItem->isExternal() && $request->hasAny(self::EXTERNAL_FIELDS)) {
             throw new PlanItemIsReadOnlyApiException;
@@ -281,7 +294,29 @@ class PlanItemController extends Controller
             $planItem->category_is_custom = true;
         }
 
+        // What the other occurrences of the series get: the changed fields, and a changed time as shift and length
+        $changedFields = array_intersect_key($planItem->getDirty(), array_flip(['title', 'description', 'location', 'url', 'kind', 'reminders', 'calendar_id', 'project_id', 'task_id', 'tags', 'billable', 'category_is_custom', 'all_day']));
+        foreach (['reminders', 'tags'] as $jsonField) {
+            if (array_key_exists($jsonField, $changedFields)) {
+                $changedFields[$jsonField] = $planItem->getAttribute($jsonField);
+            }
+        }
+        $shiftSeconds = (int) $originalStart->diffInSeconds($planItem->start);
+        $newDuration = (int) $planItem->start->diffInSeconds($planItem->end);
+
         $planItem->save();
+
+        if ($request->has('rrule') && ! $planItem->isExternal()) {
+            $rule = $this->rule($request, $seriesService);
+            if ($rule !== $planItem->rrule || ($rule !== null && $planItem->series_id === null)) {
+                // Replaces the following occurrences, with this (already changed) occurrence as their template
+                $seriesService->changeRule($planItem, $rule);
+                $scope = $scope === PlanSeriesService::SCOPE_ALL ? PlanSeriesService::SCOPE_ALL : PlanSeriesService::SCOPE_THIS;
+            }
+        }
+        if ($scope !== PlanSeriesService::SCOPE_THIS && $planItem->series_id !== null) {
+            $seriesService->propagate($planItem, $scope, $changedFields, $shiftSeconds, $newDuration !== $originalDuration ? $newDuration : null);
+        }
 
         return new PlanItemResource($planItem->load('timeEntries:id'));
     }
@@ -290,20 +325,25 @@ class PlanItemController extends Controller
      * Delete plan item
      *
      * Time entries that were tracked for the item are kept. Items that are imported from an external calendar can not be deleted here.
+     * For an occurrence of a recurring item the query parameter `scope` (`this`, `following` or `all`) decides which occurrences are deleted; the default is this occurrence only.
      *
-     * @throws AuthorizationException|PlanItemIsReadOnlyApiException
+     * @throws AuthorizationException|PlanItemIsReadOnlyApiException|ValidationException
      *
      * @operationId deletePlanItem
      */
-    public function destroy(Organization $organization, PlanItem $planItem): JsonResponse
+    public function destroy(Organization $organization, PlanItem $planItem, Request $request, PlanSeriesService $seriesService): JsonResponse
     {
         $this->authorizePlan($organization, 'time-entries:delete:own', $planItem);
 
         if ($planItem->isExternal()) {
             throw new PlanItemIsReadOnlyApiException;
         }
+        $scope = $request->input('scope', PlanSeriesService::SCOPE_THIS);
+        if (! in_array($scope, [PlanSeriesService::SCOPE_THIS, PlanSeriesService::SCOPE_FOLLOWING, PlanSeriesService::SCOPE_ALL], true)) {
+            throw ValidationException::withMessages(['scope' => ['The scope must be this, following or all.']]);
+        }
 
-        $planItem->delete();
+        $seriesService->delete($planItem, $scope);
 
         return response()->json(null, 204);
     }
@@ -336,7 +376,7 @@ class PlanItemController extends Controller
      * Changes made by the import of an external calendar are not recorded.
      * The history is only recorded when auditing is enabled on the server (`AUDITING_ENABLED=true`).
      *
-     * @return array{data: array<int, array{event: string, old_values: array<string, mixed>, new_values: array<string, mixed>, actor_id: string|null, user_agent: string|null, created_at: string|null}>}
+     * @return array{data: array<int, array{event: string, old_values: object, new_values: object, actor_id: string|null, user_agent: string|null, created_at: string|null}>}
      *
      * @throws AuthorizationException
      *
@@ -357,8 +397,8 @@ class PlanItemController extends Controller
         return [
             'data' => $audits->map(fn (Audit $audit): array => [
                 'event' => (string) $audit->event,
-                'old_values' => (array) $audit->old_values,
-                'new_values' => (array) $audit->new_values,
+                'old_values' => (object) $audit->old_values,
+                'new_values' => (object) $audit->new_values,
                 'actor_id' => $audit->actor_id,
                 'user_agent' => $audit->user_agent,
                 'created_at' => $audit->created_at?->toIso8601ZuluString(),
@@ -443,6 +483,24 @@ class PlanItemController extends Controller
         $planService->unlink($planItem, $timeEntry);
 
         return response()->json(null, 204);
+    }
+
+    /**
+     * The validated recurrence rule of the request (null when there is none).
+     *
+     * @throws ValidationException
+     */
+    private function rule(Request $request, PlanSeriesService $seriesService): ?string
+    {
+        $rule = $request->input('rrule');
+        if (! is_string($rule) || trim($rule) === '') {
+            return null;
+        }
+        try {
+            return $seriesService->normalizeRule($rule);
+        } catch (InvalidArgumentException $exception) {
+            throw ValidationException::withMessages(['rrule' => [$exception->getMessage()]]);
+        }
     }
 
     /**

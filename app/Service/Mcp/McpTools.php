@@ -67,6 +67,10 @@ class McpTools
             'kind' => ['type' => 'string', 'enum' => ['event', 'reminder'], 'description' => '"event" (default) or "reminder" (a note to self).'],
             'reminders' => ['type' => 'array', 'items' => ['type' => 'integer'], 'description' => 'Minutes before the start at which the user is reminded, for example [10]. [] removes the reminder.'],
             'calendar_id' => ['type' => 'string', 'description' => 'ID of a local plan calendar (see get_day → calendars). Defaults to the user\'s default calendar.'],
+            'rrule' => ['type' => ['string', 'null'], 'description' => 'Recurrence rule (RFC 5545 RRULE) to repeat the item, for example "FREQ=WEEKLY;BYDAY=MO,WE" or "FREQ=DAILY;COUNT=5". Every occurrence becomes a plan item of its own (same series_id). On update: replaces the occurrences after this one; null stops the repetition after this one.'],
+        ];
+        $scope = [
+            'scope' => ['type' => 'string', 'enum' => ['this', 'following', 'all'], 'description' => 'For an occurrence of a recurring item (series_id is set): apply to "this" occurrence only (default), to this and the "following" ones, or to "all".'],
         ];
 
         return [
@@ -97,13 +101,13 @@ class McpTools
                 'name' => 'plan_update',
                 'title' => 'Update or move plan item',
                 'description' => 'Changes a plan item. Only the fields that are sent are changed; to move an item send start and end. Linked time entries are never changed by this. Items imported from an external calendar (is_external) only allow project_id, task_id, tags, billable and reminders.',
-                'inputSchema' => $this->schema(array_merge(['id' => ['type' => 'string', 'description' => 'ID of the plan item.']], $planFields, $category, $organization), ['id']),
+                'inputSchema' => $this->schema(array_merge(['id' => ['type' => 'string', 'description' => 'ID of the plan item.']], $planFields, $scope, $category, $organization), ['id']),
             ],
             [
                 'name' => 'plan_delete',
                 'title' => 'Delete plan item',
                 'description' => 'Deletes a plan item. Time entries tracked for it are kept. The item can be brought back with plan_restore. Imported items (is_external) can not be deleted.',
-                'inputSchema' => $this->schema(array_merge(['id' => ['type' => 'string', 'description' => 'ID of the plan item.']], $organization), ['id']),
+                'inputSchema' => $this->schema(array_merge(['id' => ['type' => 'string', 'description' => 'ID of the plan item.']], $scope, $organization), ['id']),
                 'annotations' => ['destructiveHint' => true],
             ],
             [
@@ -231,7 +235,8 @@ class McpTools
 
             case 'plan_delete':
                 $this->require($arguments, ['id']);
-                $this->api($request, 'DELETE', $base.'/plan-items/'.$this->id($arguments['id']));
+                $scope = in_array($arguments['scope'] ?? null, ['following', 'all'], true) ? '?scope='.$arguments['scope'] : '';
+                $this->api($request, 'DELETE', $base.'/plan-items/'.$this->id($arguments['id']).$scope);
 
                 return ['deleted' => true, 'id' => $arguments['id'], 'hint' => 'plan_restore brings the item back'];
 
@@ -441,7 +446,7 @@ class McpTools
      */
     private function planBody(array $arguments, string $timezone, bool $allDay): array
     {
-        $body = Arr::only($arguments, ['title', 'description', 'location', 'url', 'all_day', 'kind', 'reminders', 'calendar_id', 'project_id', 'task_id', 'tags', 'billable']);
+        $body = Arr::only($arguments, ['title', 'description', 'location', 'url', 'all_day', 'kind', 'reminders', 'calendar_id', 'project_id', 'task_id', 'tags', 'billable', 'rrule', 'scope']);
         if ($allDay) {
             // All-day items are dates: start is the first day, end (as given by the agent) the last day
             if (isset($arguments['start'])) {

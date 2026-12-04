@@ -54,6 +54,11 @@ class Kernel extends ConsoleKernel
             ->withoutOverlapping(30)
             ->onOneServer();
 
+        $schedule->command('plan:extend-series')
+            ->dailyAt('03:17')
+            ->withoutOverlapping(30)
+            ->onOneServer();
+
         $schedule->command('heartbeat:send')
             ->when(fn (): bool => filled(config('heartbeat.scheduler_url')) || filled(config('heartbeat.queue_url')))
             ->everyMinute()

@@ -25,6 +25,7 @@ export type {
     PlanItemBody,
     PlanCalendarBody,
     PlanTrackBody,
+    PlanScope,
     PlanActions,
 } from './FullCalendar/plan/planTypes';
 export { cn } from './utils/cn';

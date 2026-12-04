@@ -1,5 +1,12 @@
 <script setup lang="ts">
-import { BellIcon, CheckIcon, LinkIcon, PlayIcon, VideoCameraIcon } from '@heroicons/vue/16/solid';
+import {
+    ArrowPathIcon,
+    BellIcon,
+    CheckIcon,
+    LinkIcon,
+    PlayIcon,
+    VideoCameraIcon,
+} from '@heroicons/vue/16/solid';
 import type { PlanDayEvent, PlanItem } from './planTypes';
 
 defineProps<{
@@ -81,6 +88,10 @@ const emit = defineEmits<{
                             v-else-if="dayEvent.event.item.meeting_url"
                             class="w-3 h-3 shrink-0 opacity-70" />
                         <span class="truncate">{{ dayEvent.event.item.title }}</span>
+                        <ArrowPathIcon
+                            v-if="dayEvent.event.item.series_id"
+                            class="w-2.5 h-2.5 shrink-0 opacity-60"
+                            title="Repeats" />
                     </div>
                     <div class="opacity-80 truncate">
                         {{ formatTime(dayEvent.event.item.start) }} –

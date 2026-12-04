@@ -79,6 +79,12 @@ trait PlanItemRules
                 'min:0',
                 'max:40320',
             ],
+            // Recurrence rule (RFC 5545 RRULE) to repeat the item, for example "FREQ=WEEKLY;BYDAY=MO,WE" or "FREQ=DAILY;COUNT=5". The item is the first occurrence; every occurrence is a plan item of its own. null removes the recurrence from this occurrence on
+            'rrule' => [
+                'nullable',
+                'string',
+                'max:500',
+            ],
             // ID of one of your local plan calendars
             'calendar_id' => [
                 'nullable',

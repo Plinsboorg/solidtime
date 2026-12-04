@@ -42,6 +42,10 @@ use OwenIt\Auditing\Contracts\Auditable as AuditableContract;
  * @property string|null $external_uid
  * @property string|null $external_recurrence_id
  * @property string|null $external_hash
+ * @property string|null $series_id
+ * @property string|null $rrule
+ * @property Carbon|null $series_original_start
+ * @property-read int|null $time_entries_count
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  * @property Carbon|null $deleted_at
@@ -82,6 +86,7 @@ class PlanItem extends Model implements AuditableContract
         'tags' => 'array',
         'billable' => 'bool',
         'category_is_custom' => 'bool',
+        'series_original_start' => 'datetime',
     ];
 
     /**

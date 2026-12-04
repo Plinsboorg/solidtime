@@ -25,6 +25,10 @@ export interface PlanItem {
     task_id: string | null;
     tags: string[];
     billable: boolean;
+    /** Shared by the occurrences of a recurring item, null for single items */
+    series_id: string | null;
+    /** RFC 5545 recurrence rule of the series */
+    rrule: string | null;
     time_entry_ids: string[];
     organization_id: string;
     user_id: string;
@@ -69,8 +73,12 @@ export type PlanItemBody = Partial<
         | 'task_id'
         | 'tags'
         | 'billable'
+        | 'rrule'
     >
->;
+> & { scope?: PlanScope };
+
+/** Which occurrences of a recurring item a change applies to */
+export type PlanScope = 'this' | 'following' | 'all';
 
 export type PlanCalendarBody = Partial<
     Pick<
@@ -123,7 +131,7 @@ export interface PlanDayEvent {
 export interface PlanActions {
     createItem: (body: PlanItemBody) => Promise<PlanItem | undefined>;
     updateItem: (id: string, body: PlanItemBody) => Promise<PlanItem | undefined>;
-    deleteItem: (id: string) => Promise<void>;
+    deleteItem: (id: string, scope?: PlanScope) => Promise<void>;
     trackItem: (id: string, body?: PlanTrackBody) => Promise<void>;
     linkTimeEntry: (planItemId: string, timeEntryId: string) => Promise<void>;
     unlinkTimeEntry: (planItemId: string, timeEntryId: string) => Promise<void>;

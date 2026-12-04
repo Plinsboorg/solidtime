@@ -53,6 +53,10 @@ class PlanItemResource extends BaseResource
             'tags' => $this->resource->tags ?? [],
             /** Whether time tracked for this item is billable (tracking category) */
             'billable' => $this->resource->billable,
+            /** ID that the occurrences of a recurring item share (null for single items) */
+            'series_id' => $this->resource->series_id,
+            /** Recurrence rule of the series (RFC 5545 RRULE) */
+            'rrule' => $this->resource->series_id !== null ? $this->resource->rrule : null,
             /** @var array<string> $time_entry_ids IDs of the time entries that are linked to this plan item (what was actually tracked for it) */
             'time_entry_ids' => $this->resource->relationLoaded('timeEntries')
                 ? $this->resource->timeEntries->pluck('id')->values()->all()

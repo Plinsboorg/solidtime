@@ -4,6 +4,16 @@ declare(strict_types=1);
 
 return [
     /*
+     * Recurring local plan items
+     */
+    'series' => [
+        // Occurrences are stored up to this many days ahead; series without an end are extended daily
+        'horizon_days' => (int) env('PLAN_SERIES_HORIZON_DAYS', 400),
+        // Upper limit of occurrences that one rule creates at once
+        'max_occurrences' => (int) env('PLAN_SERIES_MAX_OCCURRENCES', 750),
+    ],
+
+    /*
      * Read-only iCal feeds ("ics" plan calendars)
      */
     'ics' => [

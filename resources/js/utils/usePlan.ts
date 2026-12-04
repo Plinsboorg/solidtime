@@ -8,6 +8,7 @@ import type {
     PlanCalendarBody,
     PlanItem,
     PlanItemBody,
+    PlanScope,
     PlanTrackBody,
 } from '@/packages/ui/src';
 import { getCurrentOrganizationId } from '@/utils/useUser';
@@ -121,9 +122,12 @@ export function usePlanActions(): PlanActions {
             refreshPlan();
             return response?.data.data;
         },
-        async deleteItem(id: string) {
+        async deleteItem(id: string, scope?: PlanScope) {
             await handleApiRequestNotifications(
-                () => api.axios.delete(`${base()}/plan-items/${id}`),
+                () =>
+                    api.axios.delete(`${base()}/plan-items/${id}`, {
+                        params: scope && scope !== 'this' ? { scope } : undefined,
+                    }),
                 'Plan item deleted',
                 'Failed to delete the plan item'
             );
