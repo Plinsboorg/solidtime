@@ -13,6 +13,7 @@ import type {
 import { getCurrentOrganizationId } from '@/utils/useUser';
 import { useNotificationsStore } from '@/utils/notification';
 import { getExpandedCalendarDateRange } from '@/utils/useTimeEntriesCalendarQuery';
+import { requestPlanReminderPermission } from '@/utils/usePlanReminders';
 
 /**
  * Data layer of the Plan column (fork feature).
@@ -97,6 +98,9 @@ export function usePlanActions(): PlanActions {
 
     return {
         async createItem(body: PlanItemBody) {
+            if (body.reminders && body.reminders.length > 0) {
+                requestPlanReminderPermission();
+            }
             const response = await handleApiRequestNotifications(
                 () => api.axios.post<{ data: PlanItem }>(`${base()}/plan-items`, body),
                 undefined,
@@ -106,6 +110,9 @@ export function usePlanActions(): PlanActions {
             return response?.data.data;
         },
         async updateItem(id: string, body: PlanItemBody) {
+            if (body.reminders && body.reminders.length > 0) {
+                requestPlanReminderPermission();
+            }
             const response = await handleApiRequestNotifications(
                 () => api.axios.put<{ data: PlanItem }>(`${base()}/plan-items/${id}`, body),
                 undefined,
