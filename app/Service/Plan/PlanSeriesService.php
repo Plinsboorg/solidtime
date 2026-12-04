@@ -10,7 +10,6 @@ use Carbon\CarbonImmutable;
 use DateTimeImmutable;
 use DateTimeZone;
 use Illuminate\Database\Eloquent\Builder;
-use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -146,29 +145,26 @@ class PlanSeriesService
     }
 
     /**
-     * The occurrences of the series of the item that a change with the given scope applies to (including the item).
+     * The other occurrences of the series of the item that a change with the given scope applies to.
      *
-     * @return Collection<int, PlanItem>
+     * @return Builder<PlanItem>
      */
-    public function occurrences(PlanItem $item, string $scope): Collection
+    private function others(PlanItem $item, string $scope): Builder
     {
-        if ($item->series_id === null || $scope === self::SCOPE_THIS) {
-            return new Collection([$item]);
-        }
-
         return PlanItem::query()
             ->where('series_id', '=', $item->series_id)
             ->where('user_id', '=', $item->user_id)
+            ->where('id', '!=', $item->getKey())
             ->when($scope === self::SCOPE_FOLLOWING, function (Builder $builder) use ($item): void {
                 $builder->where('series_original_start', '>=', $item->series_original_start ?? $item->start);
-            })
-            ->orderBy('series_original_start')
-            ->get();
+            });
     }
 
     /**
      * Applies the change that was made to one occurrence (already saved) to the other occurrences of the scope:
      * fields are copied, a changed time is applied as the same shift and length.
+     * A series can have hundreds of occurrences, so this is one statement; the history records the change
+     * on the occurrence that was edited.
      *
      * @param  array<string, mixed>  $changedFields  the changed attributes of the edited occurrence
      */
@@ -177,28 +173,38 @@ class PlanSeriesService
         if ($item->series_id === null || $scope === self::SCOPE_THIS) {
             return 0;
         }
-        $count = 0;
-        foreach ($this->occurrences($item, $scope) as $occurrence) {
-            if ($occurrence->getKey() === $item->getKey()) {
-                continue;
-            }
-            foreach ($changedFields as $field => $value) {
-                $occurrence->setAttribute($field, $value);
-            }
-            if ($shiftSeconds !== 0) {
-                $occurrence->start = $occurrence->start->copy()->addSeconds($shiftSeconds);
-                $occurrence->end = $occurrence->end->copy()->addSeconds($shiftSeconds);
-            }
-            if ($durationSeconds !== null) {
-                $occurrence->end = $occurrence->start->copy()->addSeconds($durationSeconds);
-            }
-            if ($occurrence->isDirty()) {
-                $occurrence->save();
-                $count++;
-            }
+        /** @var list<string> $ids */
+        $ids = $this->others($item, $scope)->pluck('id')->all();
+        if ($ids === []) {
+            return 0;
         }
 
-        return $count;
+        $update = [];
+        foreach ($changedFields as $field => $value) {
+            $update[$field] = is_array($value) ? json_encode($value) : $value;
+        }
+        if ($update !== []) {
+            $update['updated_at'] = Carbon::now();
+            DB::table('plan_items')->whereIn('id', $ids)->update($update);
+        }
+
+        if ($shiftSeconds !== 0 || $durationSeconds !== null) {
+            $placeholders = implode(',', array_fill(0, count($ids), '?'));
+            // Both expressions read the old start of the row
+            $endSql = $durationSeconds !== null
+                ? '"start" + make_interval(secs => ?)'
+                : '"end" + make_interval(secs => ?)';
+            DB::update(
+                'update plan_items set "end" = '.$endSql.', "start" = "start" + make_interval(secs => ?), updated_at = ? where id in ('.$placeholders.')',
+                array_merge([
+                    $durationSeconds !== null ? $shiftSeconds + $durationSeconds : $shiftSeconds,
+                    $shiftSeconds,
+                    Carbon::now(),
+                ], $ids)
+            );
+        }
+
+        return count($ids);
     }
 
     /**
@@ -210,23 +216,16 @@ class PlanSeriesService
         DB::transaction(function () use ($item, $rule): void {
             if ($item->series_id !== null) {
                 $anchor = $item->series_original_start ?? $item->start;
-                $later = PlanItem::query()
+                $later = PlanItem::withTrashed()
                     ->where('series_id', '=', $item->series_id)
                     ->where('user_id', '=', $item->user_id)
-                    ->where('series_original_start', '>', $anchor)
-                    ->withCount('timeEntries')
-                    ->get();
-                foreach ($later as $occurrence) {
-                    $occurrence->disableAuditing();
-                    if ($occurrence->time_entries_count > 0) {
-                        $occurrence->series_id = null;
-                        $occurrence->rrule = null;
-                        $occurrence->series_original_start = null;
-                        $occurrence->save();
-                    } else {
-                        $occurrence->forceDelete();
-                    }
-                }
+                    ->where('series_original_start', '>', $anchor);
+                (clone $later)->whereHas('timeEntries')->toBase()->update([
+                    'series_id' => null,
+                    'rrule' => null,
+                    'series_original_start' => null,
+                ]);
+                (clone $later)->whereDoesntHave('timeEntries')->forceDelete();
                 // The earlier occurrences are a finished series of their own now
                 PlanItem::withTrashed()
                     ->where('series_id', '=', $item->series_id)
@@ -251,17 +250,18 @@ class PlanSeriesService
     }
 
     /**
-     * Deletes the occurrences of the scope (soft delete, like single items).
+     * Deletes the occurrences of the scope (soft delete, like single items, so they can be restored).
      */
     public function delete(PlanItem $item, string $scope): int
     {
         $count = 0;
-        foreach ($this->occurrences($item, $scope) as $occurrence) {
-            $occurrence->delete();
-            $count++;
+        if ($item->series_id !== null && $scope !== self::SCOPE_THIS) {
+            $now = Carbon::now();
+            $count = $this->others($item, $scope)->toBase()->update(['deleted_at' => $now, 'updated_at' => $now]);
         }
+        $item->delete();
 
-        return $count;
+        return $count + 1;
     }
 
     /**
