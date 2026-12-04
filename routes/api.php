@@ -13,6 +13,8 @@ use App\Http\Controllers\Api\V1\ImportController;
 use App\Http\Controllers\Api\V1\InvitationController;
 use App\Http\Controllers\Api\V1\MemberController;
 use App\Http\Controllers\Api\V1\OrganizationController;
+use App\Http\Controllers\Api\V1\PlanCalendarController;
+use App\Http\Controllers\Api\V1\PlanItemController;
 use App\Http\Controllers\Api\V1\ProjectController;
 use App\Http\Controllers\Api\V1\ProjectMemberController;
 use App\Http\Controllers\Api\V1\Public\ReportController as PublicReportController;
@@ -179,6 +181,26 @@ Route::prefix('v1')->name('v1.')->group(static function (): void {
             Route::post('/tasks', [TaskController::class, 'store'])->name('store')->middleware('check-organization-blocked');
             Route::put('/tasks/{task}', [TaskController::class, 'update'])->name('update')->middleware('check-organization-blocked');
             Route::delete('/tasks/{task}', [TaskController::class, 'destroy'])->name('destroy');
+        });
+
+        // Plan routes (fork: the Plan column of the calendar)
+        Route::name('plan-calendars.')->prefix('/organizations/{organization}')->group(static function (): void {
+            Route::get('/plan-calendars', [PlanCalendarController::class, 'index'])->name('index');
+            Route::post('/plan-calendars', [PlanCalendarController::class, 'store'])->name('store')->middleware('check-organization-blocked');
+            Route::put('/plan-calendars/{planCalendar}', [PlanCalendarController::class, 'update'])->name('update')->middleware('check-organization-blocked');
+            Route::delete('/plan-calendars/{planCalendar}', [PlanCalendarController::class, 'destroy'])->name('destroy');
+            Route::post('/plan-calendars/{planCalendar}/sync', [PlanCalendarController::class, 'sync'])->name('sync')->middleware('check-organization-blocked');
+        });
+        Route::get('/organizations/{organization}/plan', [PlanItemController::class, 'overview'])->name('plan.overview');
+        Route::name('plan-items.')->prefix('/organizations/{organization}')->group(static function (): void {
+            Route::get('/plan-items', [PlanItemController::class, 'index'])->name('index');
+            Route::post('/plan-items', [PlanItemController::class, 'store'])->name('store')->middleware('check-organization-blocked');
+            Route::get('/plan-items/{planItem}', [PlanItemController::class, 'show'])->name('show');
+            Route::put('/plan-items/{planItem}', [PlanItemController::class, 'update'])->name('update')->middleware('check-organization-blocked');
+            Route::delete('/plan-items/{planItem}', [PlanItemController::class, 'destroy'])->name('destroy');
+            Route::post('/plan-items/{planItem}/track', [PlanItemController::class, 'track'])->name('track')->middleware('check-organization-blocked');
+            Route::post('/plan-items/{planItem}/time-entries', [PlanItemController::class, 'link'])->name('link')->middleware('check-organization-blocked');
+            Route::delete('/plan-items/{planItem}/time-entries/{timeEntry}', [PlanItemController::class, 'unlink'])->name('unlink');
         });
 
         // Import routes
