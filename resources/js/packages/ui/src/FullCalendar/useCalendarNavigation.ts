@@ -20,6 +20,11 @@ export function useCalendarNavigation(callbacks: {
         const numDays = activeView.value === 'timeGridWeek' ? 7 : 1;
 
         if (numDays === 1) {
+            // Fork: the phone layout has a three-day view that starts on the current day, like Google Calendar
+            if (activeView.value === 'timeGrid3Day') {
+                const first = currentDate.value.startOf('day');
+                return [first, first.add(1, 'day'), first.add(2, 'day')];
+            }
             return [currentDate.value.startOf('day')];
         }
 
@@ -50,22 +55,20 @@ export function useCalendarNavigation(callbacks: {
         callbacks.onDatesChange({ start, end });
     }
 
+    function stepDays(): number {
+        if (activeView.value === 'timeGridWeek') return 7;
+        if (activeView.value === 'timeGrid3Day') return 3;
+        return 1;
+    }
+
     function handlePrev() {
-        if (activeView.value === 'timeGridWeek') {
-            currentDate.value = currentDate.value.subtract(7, 'day');
-        } else {
-            currentDate.value = currentDate.value.subtract(1, 'day');
-        }
+        currentDate.value = currentDate.value.subtract(stepDays(), 'day');
         emitDatesChange();
         callbacks.scrollToCurrentTime();
     }
 
     function handleNext() {
-        if (activeView.value === 'timeGridWeek') {
-            currentDate.value = currentDate.value.add(7, 'day');
-        } else {
-            currentDate.value = currentDate.value.add(1, 'day');
-        }
+        currentDate.value = currentDate.value.add(stepDays(), 'day');
         emitDatesChange();
         callbacks.scrollToCurrentTime();
     }
@@ -74,6 +77,12 @@ export function useCalendarNavigation(callbacks: {
         currentDate.value = getLocalizedDayJs();
         emitDatesChange();
         callbacks.scrollToCurrentTime();
+    }
+
+    /** Fork: jump to a date picked on the phone layout */
+    function goToDate(date: Dayjs) {
+        currentDate.value = date.startOf('day');
+        emitDatesChange();
     }
 
     function handleChangeView(view: string) {
@@ -92,5 +101,6 @@ export function useCalendarNavigation(callbacks: {
         handleNext,
         handleToday,
         handleChangeView,
+        goToDate,
     };
 }

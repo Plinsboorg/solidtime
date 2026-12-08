@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import { Dialog, DialogContent, DialogFooter } from './dialog/index';
-import { computed, nextTick } from 'vue';
+import { computed, inject, nextTick, provide } from 'vue';
+// Fork: calendar dialogs become a bottom sheet on phones
+import CalendarBottomSheet from './FullCalendar/mobile/CalendarBottomSheet.vue';
+import { CALENDAR_SHEET_KEY } from './FullCalendar/mobile/calendarSheet';
 
 const props = defineProps({
     show: {
@@ -15,7 +18,17 @@ const props = defineProps({
         type: Boolean,
         default: true,
     },
+    // Fork: the sheet shows a Save button only for dialogs that can be submitted
+    submittable: {
+        type: Boolean,
+        default: false,
+    },
 });
+
+const sheet = inject(CALENDAR_SHEET_KEY, null);
+// Dialogs opened from inside this one (e.g. "create project") stay normal dialogs
+provide(CALENDAR_SHEET_KEY, null);
+const asSheet = computed(() => sheet?.active.value === true);
 
 const emit = defineEmits(['close', 'submit']);
 
@@ -56,7 +69,21 @@ const maxWidthClass = computed(() => {
 </script>
 
 <template>
-    <Dialog :open="show" @update:open="close">
+    <CalendarBottomSheet
+        v-if="asSheet && sheet"
+        v-model:minimized="sheet.minimized.value"
+        v-model:peek-height="sheet.peekHeight.value"
+        :show="show"
+        :summary="sheet.summary.value"
+        :submittable="submittable"
+        @close="close"
+        @submit="emit('submit')">
+        <div class="min-w-0" @keydown.capture="onKeydownCapture">
+            <slot />
+        </div>
+        <slot name="footer" />
+    </CalendarBottomSheet>
+    <Dialog v-else :open="show" @update:open="close">
         <DialogContent :class="maxWidthClass">
             <div class="min-w-0" @keydown.capture="onKeydownCapture">
                 <slot />

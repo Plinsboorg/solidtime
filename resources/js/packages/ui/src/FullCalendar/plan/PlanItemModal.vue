@@ -220,6 +220,20 @@ function reset() {
     });
 }
 
+// Fork: on a phone the time of a new item is dragged on the calendar while the dialog (a sheet) is open
+watch(
+    () => [props.start, props.end],
+    () => {
+        if (!show.value || isEditing.value || !props.start) return;
+        const start = getLocalizedDayJs(props.start);
+        const end = props.end ? getLocalizedDayJs(props.end) : start.add(1, 'hour');
+        localStart.value = start.format();
+        localEnd.value = end.format();
+        startDate.value = start.format('YYYY-MM-DD');
+        endDate.value = startDate.value;
+    }
+);
+
 watch(show, (value) => {
     if (value) {
         reset();

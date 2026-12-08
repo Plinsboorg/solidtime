@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { getCurrentInstance } from 'vue';
 import Modal from './Modal.vue';
 
 const emit = defineEmits(['close', 'submit']);
@@ -18,6 +19,9 @@ defineProps({
     },
 });
 
+// Fork: whether the parent listens to submit, so the phone sheet knows whether to offer a Save button
+const submittable = !!getCurrentInstance()?.vnode.props?.onSubmit;
+
 const close = () => {
     emit('close');
 };
@@ -28,6 +32,7 @@ const close = () => {
         :show="show"
         :max-width="maxWidth"
         :closeable="closeable"
+        :submittable="submittable"
         @close="close"
         @submit="emit('submit')">
         <div class="px-4 lg:px-6 py-4">

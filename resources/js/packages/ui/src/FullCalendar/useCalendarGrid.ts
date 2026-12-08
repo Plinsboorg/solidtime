@@ -3,7 +3,7 @@ import type { ComputedRef } from 'vue';
 import type { Dayjs } from 'dayjs';
 import type { Organization } from '@/packages/api/src';
 import type { CalendarSettings } from './calendarSettings';
-import { SLOT_HEIGHT } from './calendarTypes';
+import { slotHeight } from './calendarTypes';
 
 export function useCalendarGrid(
     calendarSettings: Ref<CalendarSettings>,
@@ -27,7 +27,7 @@ export function useCalendarGrid(
         return result;
     });
 
-    const totalGridHeight = computed(() => slots.value.length * SLOT_HEIGHT);
+    const totalGridHeight = computed(() => slots.value.length * slotHeight.value);
 
     function formatSlotLabel(hour: number): string {
         const timeFormat = organization?.value?.time_format || '24-hours';
@@ -43,12 +43,12 @@ export function useCalendarGrid(
 
     function minutesToPixels(minutes: number): number {
         const s = calendarSettings.value;
-        return (minutes / s.slotMinutes) * SLOT_HEIGHT;
+        return (minutes / s.slotMinutes) * slotHeight.value;
     }
 
     function pixelsToMinutesFromMidnight(px: number): number {
         const s = calendarSettings.value;
-        return (px / SLOT_HEIGHT) * s.slotMinutes + s.startHour * 60;
+        return (px / slotHeight.value) * s.slotMinutes + s.startHour * 60;
     }
 
     function timeToMinutesFromMidnight(time: Dayjs): number {

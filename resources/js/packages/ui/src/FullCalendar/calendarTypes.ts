@@ -1,8 +1,14 @@
+import { ref } from 'vue';
 import type { TimeEntry, Project, Client, Task } from '@/packages/api/src';
 import type { Dayjs } from 'dayjs';
 import type { ActivityPeriod } from './activityTypes';
 
 export const SLOT_HEIGHT = 25;
+/**
+ * Fork: the live slot height. It is SLOT_HEIGHT on wide screens; on phones the calendar shrinks it so that the
+ * whole day fits on one screen. One calendar is shown at a time, so module state is enough.
+ */
+export const slotHeight = ref(SLOT_HEIGHT);
 export const DRAG_THRESHOLD = 5;
 export const TIME_AXIS_WIDTH = 48;
 
