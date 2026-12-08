@@ -2,7 +2,7 @@ import { onUnmounted, ref, type ComputedRef, type Ref } from 'vue';
 import type { Dayjs } from 'dayjs';
 import { getLocalizedDayJs, getLocalizedDayJsFromMinutes } from '../../utils/time';
 import type { CalendarSettings } from '../calendarSettings';
-import { DRAG_THRESHOLD, SLOT_HEIGHT } from '../calendarTypes';
+import { DRAG_THRESHOLD, slotHeight } from '../calendarTypes';
 import type { PlanItem, PlanItemBody } from './planTypes';
 
 type Mode = 'move' | 'resize-start' | 'resize-end';
@@ -50,7 +50,7 @@ export function usePlanInteractions(params: {
 
     function snapPx(): number {
         const s = params.calendarSettings.value;
-        return (s.snapMinutes / s.slotMinutes) * SLOT_HEIGHT;
+        return (s.snapMinutes / s.slotMinutes) * slotHeight.value;
     }
 
     function timeAt(clientX: number, clientY: number, round: (n: number) => number): Dayjs | null {
@@ -132,7 +132,7 @@ export function usePlanInteractions(params: {
             const s = params.calendarSettings.value;
             const deltaPx = params.clientYToGridPixels(e.clientY) - startGridY;
             const deltaMinutes =
-                Math.round(((deltaPx / SLOT_HEIGHT) * s.slotMinutes) / snap) * snap;
+                Math.round(((deltaPx / slotHeight.value) * s.slotMinutes) / snap) * snap;
             const from = dayIndex(startDayStr);
             const to = dayIndex(params.getDayFromClientX(e.clientX));
             const deltaDays = from >= 0 && to >= 0 ? to - from : 0;
