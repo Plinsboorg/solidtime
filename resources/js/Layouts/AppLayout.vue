@@ -19,7 +19,7 @@ import {
     DocumentTextIcon,
     TableCellsIcon,
 } from '@heroicons/vue/20/solid';
-import { PanelLeft, Target } from '@lucide/vue';
+import { Menu, Target } from '@lucide/vue';
 import NavigationSidebarItem from '@/Components/NavigationSidebarItem.vue';
 import UserSettingsIcon from '@/Components/UserSettingsIcon.vue';
 import MainContainer from '@/packages/ui/src/MainContainer.vue';
@@ -354,14 +354,7 @@ const page = usePage<{
             <div
                 class="h-screen overflow-y-auto flex flex-col bg-default-background border-l border-default-background-separator">
                 <div
-                    class="lg:hidden w-full px-3 py-1 border-b border-b-default-background-separator text-text-secondary flex justify-between items-center">
-                    <Button
-                        variant="ghost"
-                        size="icon"
-                        class="h-7 w-7 shrink-0"
-                        @click="openSidebar">
-                        <PanelLeft class="h-4 w-4 text-icon-default" />
-                    </Button>
+                    class="lg:hidden w-full px-3 py-1 border-b border-b-default-background-separator text-text-secondary flex justify-end items-center">
                     <div class="flex items-center gap-1">
                         <OrganizationSwitcher></OrganizationSwitcher>
                         <Button
@@ -403,6 +396,16 @@ const page = usePage<{
             </div>
         </div>
     </div>
+    <!-- Fork: on phones the menu is a floating button at the bottom left, in thumb reach -->
+    <button
+        v-if="!showSidebarMenu"
+        type="button"
+        class="lg:hidden fixed z-30 left-4 bottom-[calc(1rem+env(safe-area-inset-bottom))] flex h-14 w-14 items-center justify-center rounded-full border border-border-tertiary bg-card-background text-text-primary shadow-[0_4px_16px_rgba(0,0,0,0.35)] active:scale-95 transition-transform"
+        aria-label="Open menu"
+        data-testid="mobile_menu_button"
+        @click="openSidebar">
+        <Menu class="h-6 w-6" />
+    </button>
     <NotificationContainer></NotificationContainer>
     <UserTimezoneMismatchModal></UserTimezoneMismatchModal>
     <CommandPaletteProvider></CommandPaletteProvider>
