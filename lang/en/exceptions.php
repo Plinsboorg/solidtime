@@ -17,6 +17,9 @@ use App\Exceptions\Api\OrganizationNeedsAtLeastOneOwner;
 use App\Exceptions\Api\OverlappingTimeEntryApiException;
 use App\Exceptions\Api\PdfRendererIsNotConfiguredException;
 use App\Exceptions\Api\PersonalAccessClientIsNotConfiguredException;
+use App\Exceptions\Api\PlanCalendarIsReadOnlyApiException;
+use App\Exceptions\Api\PlanCalendarSyncFailedApiException;
+use App\Exceptions\Api\PlanItemIsReadOnlyApiException;
 use App\Exceptions\Api\ThisPlaceholderCanNotBeInvitedUseTheMergeToolInsteadException;
 use App\Exceptions\Api\TimeEntryCanNotBeRestartedApiException;
 use App\Exceptions\Api\TimeEntryMemberCanNotBeChangedWhileRunningApiException;
@@ -30,6 +33,9 @@ use App\Service\Export\ExportException;
 return [
     'api' => [
         TimeEntryStillRunningApiException::KEY => 'Time entry is still running',
+        PlanItemIsReadOnlyApiException::KEY => 'This plan item comes from an external calendar. Only its tracking category and reminders can be changed here.',
+        PlanCalendarIsReadOnlyApiException::KEY => 'This calendar is a read-only import of an external calendar',
+        PlanCalendarSyncFailedApiException::KEY => 'The calendar could not be synchronized: :reason',
         UserNotPlaceholderApiException::KEY => 'The given user is not a placeholder',
         TimeEntryCanNotBeRestartedApiException::KEY => 'Time entry is already stopped and can not be restarted',
         TimeEntryMemberCanNotBeChangedWhileRunningApiException::KEY => 'The member of a running time entry can not be changed',

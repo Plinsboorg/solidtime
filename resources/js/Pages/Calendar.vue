@@ -26,6 +26,7 @@ import { canCreateProjects } from '@/utils/permissions';
 import { useCurrentTimeEntryStore } from '@/utils/useCurrentTimeEntry';
 import { useOrganizationQuery } from '@/utils/useOrganizationQuery';
 import { getCurrentOrganizationId } from '@/utils/useUser';
+import { usePlanActions, usePlanCalendarsQuery, usePlanItemsQuery } from '@/utils/usePlan';
 
 const { organization } = useOrganizationQuery(getCurrentOrganizationId()!);
 const calendarStart = ref<Dayjs | undefined>(undefined);
@@ -62,6 +63,13 @@ const { data: timeEntryResponse, isLoading: timeEntriesLoading } = useTimeEntrie
 const currentTimeEntries = computed(() => {
     return timeEntryResponse?.value?.data || [];
 });
+
+// Fork: the Plan column (private to the current user)
+const { data: planItemsData } = usePlanItemsQuery(calendarStart, calendarEnd);
+const { data: planCalendarsData } = usePlanCalendarsQuery();
+const planItems = computed(() => planItemsData.value ?? []);
+const planCalendars = computed(() => planCalendarsData.value ?? []);
+const planActions = usePlanActions();
 
 const {
     createTimeEntry: createTimeEntryMutation,
@@ -112,6 +120,9 @@ function onRefresh() {
     queryClient.invalidateQueries({
         queryKey: ['timeEntries'],
     });
+    queryClient.invalidateQueries({
+        queryKey: ['plan'],
+    });
     useCurrentTimeEntryStore().fetchCurrentTimeEntry();
 }
 </script>
@@ -140,6 +151,9 @@ function onRefresh() {
             :create-project="createProject"
             :create-tag="createTag"
             :activity-periods="testActivityPeriods"
+            :plan-items="planItems"
+            :plan-calendars="planCalendars"
+            :plan-actions="planActions"
             @dates-change="onDatesChange"
             @refresh="onRefresh" />
     </AppLayout>

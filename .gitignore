@@ -46,3 +46,4 @@ yarn-error.log
 /config/composer
 /config/psysh
 /AGENTS.md
+.fork-build

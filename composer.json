@@ -32,6 +32,7 @@
         "nwidart/laravel-modules": "^13.0.0",
         "owen-it/laravel-auditing": "^14.0.0",
         "pxlrbt/filament-environment-indicator": "^3.0",
+        "sabre/vobject": "^4.5",
         "spatie/temporary-directory": "^2.2",
         "staudenmeir/eloquent-json-relations": "^1.1",
         "stechstudio/filament-impersonate": "^5.0",

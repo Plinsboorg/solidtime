@@ -4,7 +4,7 @@ import type { TimeEntry } from '@/packages/api/src';
 import { getDayJsInstance, getLocalizedDayJs, getLocalizedDayJsFromMinutes } from '../utils/time';
 import type { CalendarSettings } from './calendarSettings';
 import type { CalendarEvent, DayEvent } from './calendarTypes';
-import { SLOT_HEIGHT } from './calendarTypes';
+import { slotHeight } from './calendarTypes';
 
 function snapTo(value: number, step: number): number {
     return Math.round(value / step) * step;
@@ -40,7 +40,7 @@ export function useEventResize(params: {
         const s = params.calendarSettings.value;
         const startMin = s.startHour * 60;
         const endMin = s.endHour * 60;
-        const snapPx = (s.snapMinutes / s.slotMinutes) * SLOT_HEIGHT;
+        const snapPx = (s.snapMinutes / s.slotMinutes) * slotHeight.value;
         const totalGridPx = params.minutesToPixels(endMin - startMin);
         return { s, startMin, endMin, snapPx, totalGridPx };
     }
