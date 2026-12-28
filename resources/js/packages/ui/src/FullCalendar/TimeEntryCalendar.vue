@@ -12,7 +12,7 @@ import {
     onUnmounted,
     provide,
 } from 'vue';
-import { useLocalStorage, useMediaQuery, useResizeObserver } from '@vueuse/core';
+import { useEventListener, useLocalStorage, useMediaQuery, useResizeObserver } from '@vueuse/core';
 import { useCssVariable } from '../utils/useCssVariable';
 import { useBreaksEnabled } from '../utils/useBreaksEnabled';
 import { getLocalizedDayJs, getLocalizedDayJsFromMinutes } from '../utils/time';
@@ -437,6 +437,14 @@ function closeAllSheets() {
     showLinkModal.value = false;
 }
 
+// Fork: on phones a vertical pinch with two fingers zooms the time axis. 1 = the whole day fits on the screen.
+const PHONE_MAX_ZOOM = 8;
+const phoneZoomStored = useLocalStorage('solidtime-calendar-phone-zoom', 1);
+function clampPhoneZoom(zoom: number): number {
+    return Number.isFinite(zoom) ? Math.min(PHONE_MAX_ZOOM, Math.max(1, zoom)) : 1;
+}
+const phoneZoom = ref(clampPhoneZoom(phoneZoomStored.value));
+
 function fitSlotsToScreen() {
     if (!isPhone.value || !scrollerRef.value) {
         slotHeight.value = SLOT_HEIGHT;
@@ -447,7 +455,7 @@ function fitSlotsToScreen() {
     if (!count || available <= 0) return;
     const s = calendarSettings.value;
     const minSlot = (PHONE_MIN_HOUR_PX * s.slotMinutes) / 60;
-    slotHeight.value = Math.max(minSlot, available / count);
+    slotHeight.value = Math.max(minSlot, available / count) * phoneZoom.value;
 }
 useResizeObserver(scrollerRef, fitSlotsToScreen);
 watch([isPhone, () => slots.value.length], () => nextTick(fitSlotsToScreen));
@@ -746,6 +754,68 @@ function onPhonePointerCancel() {
     removePhoneListeners();
     if (wasSwipe) void animateSwipeBack();
 }
+
+// Fork: pinch to zoom the time axis. Only the vertical distance of the fingers counts; the time under the
+// fingers stays where it is.
+const PINCH_MIN_DISTANCE = 40;
+let pinch: { distance0: number; zoom0: number; slotsAtMid: number } | null = null;
+
+function pinchGeometry(e: TouchEvent): { distance: number; midY: number } | null {
+    const scroller = scrollerRef.value;
+    const a = e.touches[0];
+    const b = e.touches[1];
+    if (!scroller || !a || !b) return null;
+    return {
+        distance: Math.max(PINCH_MIN_DISTANCE, Math.abs(a.clientY - b.clientY)),
+        midY: (a.clientY + b.clientY) / 2 - scroller.getBoundingClientRect().top,
+    };
+}
+
+function onScrollerTouchStart(e: TouchEvent) {
+    if (!isPhone.value || e.touches.length !== 2 || !scrollerRef.value) return;
+    const geometry = pinchGeometry(e);
+    if (!geometry) return;
+    // A pinch is neither a tap nor a swipe
+    if (touch) {
+        const wasSwipe = touch.mode === 'swipe';
+        touch = null;
+        removePhoneListeners();
+        if (wasSwipe) void animateSwipeBack();
+    }
+    pinch = {
+        distance0: geometry.distance,
+        zoom0: phoneZoom.value,
+        slotsAtMid: (scrollerRef.value.scrollTop + geometry.midY) / slotHeight.value,
+    };
+    e.preventDefault();
+}
+
+function onScrollerTouchMove(e: TouchEvent) {
+    if (!pinch || e.touches.length !== 2) return;
+    e.preventDefault();
+    const geometry = pinchGeometry(e);
+    if (!geometry) return;
+    const anchor = pinch.slotsAtMid;
+    phoneZoom.value = clampPhoneZoom((pinch.zoom0 * geometry.distance) / pinch.distance0);
+    fitSlotsToScreen();
+    nextTick(() => {
+        if (scrollerRef.value) {
+            scrollerRef.value.scrollTop = anchor * slotHeight.value - geometry.midY;
+        }
+    });
+}
+
+function onScrollerTouchEnd(e: TouchEvent) {
+    if (pinch && e.touches.length < 2) {
+        pinch = null;
+        phoneZoomStored.value = phoneZoom.value;
+    }
+}
+
+useEventListener(scrollerRef, 'touchstart', onScrollerTouchStart, { passive: false });
+useEventListener(scrollerRef, 'touchmove', onScrollerTouchMove, { passive: false });
+useEventListener(scrollerRef, 'touchend', onScrollerTouchEnd);
+useEventListener(scrollerRef, 'touchcancel', onScrollerTouchEnd);
 
 function onPhoneTap(target: HTMLElement, x: number, y: number) {
     // Plan items, their badges and the all-day items open with their own click handlers

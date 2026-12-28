@@ -65,6 +65,9 @@ const { openPalette } = useCommandPalette();
 defineProps({
     title: String,
     mainClass: String,
+    // Fork: pages that need the height (the calendar) leave out the phone top bar; the organization switcher and
+    // the search are in the menu
+    hideMobileTopBar: Boolean,
 });
 
 const showSidebarMenu = ref(false);
@@ -354,6 +357,7 @@ const page = usePage<{
             <div
                 class="h-screen overflow-y-auto flex flex-col bg-default-background border-l border-default-background-separator">
                 <div
+                    v-if="!hideMobileTopBar"
                     class="lg:hidden w-full px-3 py-1 border-b border-b-default-background-separator text-text-secondary flex justify-end items-center">
                     <div class="flex items-center gap-1">
                         <OrganizationSwitcher></OrganizationSwitcher>
