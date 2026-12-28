@@ -88,46 +88,53 @@ class MemberService
      */
     public function removeMember(Member $member, Organization $organization, bool $withRelations = false): void
     {
-        if ($member->role === Role::Owner->value) {
-            throw new CanNotRemoveOwnerFromOrganization;
-        }
-
-        $user = $member->user;
-        $isPlaceholder = $user->is_placeholder;
-
-        if (! $isPlaceholder && $user->current_team_id === $member->organization_id) {
-            $user->currentOrganization()->disassociate();
-            $user->save();
-        }
-
-        if ($withRelations) {
-            TimeEntry::query()->where('user_id', $member->user_id)->whereBelongsTo($organization, 'organization')->delete();
-            ProjectMember::query()->whereBelongsToOrganization($organization)->where('user_id', $member->user_id)->delete();
-        } else {
-            if (TimeEntry::query()->where('user_id', $member->user_id)->whereBelongsTo($organization, 'organization')->exists()) {
-                throw new EntityStillInUseApiException('member', 'time_entry');
+        // Fork: system operation, has to see the private projects of everybody (App\Service\PrivateProjects)
+        PrivateProjects::bypass(function () use (&$member, &$organization, &$withRelations): void {
+            if ($member->role === Role::Owner->value) {
+                throw new CanNotRemoveOwnerFromOrganization;
             }
-            if (ProjectMember::query()->whereBelongsToOrganization($organization)->where('user_id', $member->user_id)->exists()) {
-                throw new EntityStillInUseApiException('member', 'project_member');
+
+            $user = $member->user;
+            $isPlaceholder = $user->is_placeholder;
+
+            if (! $isPlaceholder && $user->current_team_id === $member->organization_id) {
+                $user->currentOrganization()->disassociate();
+                $user->save();
             }
-        }
 
-        // A goal is deleted together with the member it is for, it is not part of the "still in use" check
-        Goal::query()
-            ->whereBelongsTo($organization, 'organization')
-            ->where('member_id', '=', $member->getKey())
-            ->delete();
+            if ($withRelations) {
+                TimeEntry::query()->where('user_id', $member->user_id)->whereBelongsTo($organization, 'organization')->delete();
+                // Fork: private projects leave with the member
+                PrivateProjects::deleteOwnedBy($user, $organization);
+                ProjectMember::query()->whereBelongsToOrganization($organization)->where('user_id', $member->user_id)->delete();
+            } else {
+                if (TimeEntry::query()->where('user_id', $member->user_id)->whereBelongsTo($organization, 'organization')->exists()) {
+                    throw new EntityStillInUseApiException('member', 'time_entry');
+                }
+                // Fork: private projects leave with the member (without time entries at this point)
+                PrivateProjects::deleteOwnedBy($user, $organization);
+                if (ProjectMember::query()->whereBelongsToOrganization($organization)->where('user_id', $member->user_id)->exists()) {
+                    throw new EntityStillInUseApiException('member', 'project_member');
+                }
+            }
 
-        $member->delete();
+            // A goal is deleted together with the member it is for, it is not part of the "still in use" check
+            Goal::query()
+                ->whereBelongsTo($organization, 'organization')
+                ->where('member_id', '=', $member->getKey())
+                ->delete();
 
-        if ($isPlaceholder) {
-            $user->delete();
-        } else {
-            $this->userService->makeSureUserHasAtLeastOneOrganization($user);
-            $this->userService->makeSureUserHasCurrentOrganization($user);
-        }
+            $member->delete();
 
-        MemberRemoved::dispatch($member, $organization);
+            if ($isPlaceholder) {
+                $user->delete();
+            } else {
+                $this->userService->makeSureUserHasAtLeastOneOrganization($user);
+                $this->userService->makeSureUserHasCurrentOrganization($user);
+            }
+
+            MemberRemoved::dispatch($member, $organization);
+        });
     }
 
     /**
@@ -161,66 +168,75 @@ class MemberService
 
     public function assignOrganizationEntitiesToDifferentMember(Organization $organization, Member $fromMember, Member $toMember): void
     {
-        // Running time entries are deleted instead of moved, since $toMember could already have a running time entry
-        TimeEntry::query()
-            ->whereBelongsTo($organization, 'organization')
-            ->whereBelongsTo($fromMember, 'member')
-            ->whereNull('end')
-            ->delete();
+        // Fork: system operation, has to see the private projects of everybody (App\Service\PrivateProjects)
+        PrivateProjects::bypass(function () use (&$organization, &$fromMember, &$toMember): void {
+            // Running time entries are deleted instead of moved, since $toMember could already have a running time entry
+            TimeEntry::query()
+                ->whereBelongsTo($organization, 'organization')
+                ->whereBelongsTo($fromMember, 'member')
+                ->whereNull('end')
+                ->delete();
 
-        // Time entries
-        TimeEntry::query()
-            ->whereBelongsTo($organization, 'organization')
-            ->whereBelongsTo($fromMember, 'member')
-            ->update([
-                'user_id' => $toMember->user_id,
-                'member_id' => $toMember->getKey(),
-            ]);
+            // Time entries
+            TimeEntry::query()
+                ->whereBelongsTo($organization, 'organization')
+                ->whereBelongsTo($fromMember, 'member')
+                ->update([
+                    'user_id' => $toMember->user_id,
+                    'member_id' => $toMember->getKey(),
+                ]);
 
-        // Project members
-        ProjectMember::query()
-            ->whereBelongsToOrganization($organization)
-            ->whereBelongsTo($fromMember, 'member')
-            ->whereDoesntHave('project', function (Builder $builder) use ($toMember): void {
-                /** @var Builder<Project> $builder */
-                $builder->whereHas('members', function (Builder $builder) use ($toMember): void {
-                    /** @var Builder<ProjectMember> $builder */
-                    $builder->where('member_id', $toMember->getKey());
-                });
-            })
-            ->update([
-                'user_id' => $toMember->user_id,
-                'member_id' => $toMember->getKey(),
-            ]);
+            // Fork: private projects follow their time entries
+            Project::query()
+                ->whereBelongsTo($organization, 'organization')
+                ->where('private_user_id', '=', $fromMember->user_id)
+                ->update(['private_user_id' => $toMember->user_id]);
 
-        ProjectMember::query()
-            ->whereBelongsToOrganization($organization)
-            ->whereBelongsTo($fromMember, 'member')
-            ->delete();
+            // Project members
+            ProjectMember::query()
+                ->whereBelongsToOrganization($organization)
+                ->whereBelongsTo($fromMember, 'member')
+                ->whereDoesntHave('project', function (Builder $builder) use ($toMember): void {
+                    /** @var Builder<Project> $builder */
+                    $builder->whereHas('members', function (Builder $builder) use ($toMember): void {
+                        /** @var Builder<ProjectMember> $builder */
+                        $builder->where('member_id', $toMember->getKey());
+                    });
+                })
+                ->update([
+                    'user_id' => $toMember->user_id,
+                    'member_id' => $toMember->getKey(),
+                ]);
 
-        // Goals: the goal belongs to the person it is for, like time entries it moves along
-        Goal::query()
-            ->whereBelongsTo($organization, 'organization')
-            ->where('member_id', '=', $fromMember->getKey())
-            ->update([
-                'member_id' => $toMember->getKey(),
-            ]);
+            ProjectMember::query()
+                ->whereBelongsToOrganization($organization)
+                ->whereBelongsTo($fromMember, 'member')
+                ->delete();
 
-        // Goal member filters: the time entries of $fromMember now belong to $toMember, so the filters follow them
-        $goalsWithMemberFilter = Goal::query()
-            ->whereBelongsTo($organization, 'organization')
-            ->whereJsonContains('filters->memberIds', $fromMember->getKey())
-            ->get();
-        foreach ($goalsWithMemberFilter as $goal) {
-            $filters = $goal->filters;
-            $memberIds = $filters->memberIds?->map(
-                fn (string $memberId): string => $memberId === $fromMember->getKey() ? $toMember->getKey() : $memberId
-            );
-            // $toMember may already be in the filter
-            $filters->setMemberIds($memberIds?->unique()->values()->all());
-            $goal->filters = $filters;
-            $goal->save();
-        }
+            // Goals: the goal belongs to the person it is for, like time entries it moves along
+            Goal::query()
+                ->whereBelongsTo($organization, 'organization')
+                ->where('member_id', '=', $fromMember->getKey())
+                ->update([
+                    'member_id' => $toMember->getKey(),
+                ]);
+
+            // Goal member filters: the time entries of $fromMember now belong to $toMember, so the filters follow them
+            $goalsWithMemberFilter = Goal::query()
+                ->whereBelongsTo($organization, 'organization')
+                ->whereJsonContains('filters->memberIds', $fromMember->getKey())
+                ->get();
+            foreach ($goalsWithMemberFilter as $goal) {
+                $filters = $goal->filters;
+                $memberIds = $filters->memberIds?->map(
+                    fn (string $memberId): string => $memberId === $fromMember->getKey() ? $toMember->getKey() : $memberId
+                );
+                // $toMember may already be in the filter
+                $filters->setMemberIds($memberIds?->unique()->values()->all());
+                $goal->filters = $filters;
+                $goal->save();
+            }
+        });
     }
 
     /**
@@ -250,35 +266,40 @@ class MemberService
 
     public function makeMemberToPlaceholder(Member $member, bool $makeSureUserHasAtLeastOneOrganization = true): void
     {
-        $user = $member->user;
-        if ($user->current_team_id === $member->organization_id) {
-            $user->currentOrganization()->disassociate();
-            $user->save();
-        }
+        // Fork: system operation, has to see the private projects of everybody (App\Service\PrivateProjects)
+        PrivateProjects::bypass(function () use (&$member, &$makeSureUserHasAtLeastOneOrganization): void {
+            $user = $member->user;
+            // Fork: private data does not pass to the placeholder (or to whoever it is merged into later)
+            PrivateProjects::deleteOwnedBy($user, $member->organization);
+            if ($user->current_team_id === $member->organization_id) {
+                $user->currentOrganization()->disassociate();
+                $user->save();
+            }
 
-        $placeholderUser = $user->replicate();
-        $placeholderUser->is_placeholder = true;
-        // Reset authentication relevant properties on the placeholder user
-        $placeholderUser->password = null;
-        $placeholderUser->remember_token = null;
-        $placeholderUser->two_factor_secret = null;
-        $placeholderUser->two_factor_recovery_codes = null;
-        $placeholderUser->two_factor_confirmed_at = null;
-        $placeholderUser->email_verified_at = null;
-        $placeholderUser->pending_email = null;
-        $placeholderUser->current_team_id = null;
-        $placeholderUser->profile_photo_path = null;
-        $placeholderUser->save();
+            $placeholderUser = $user->replicate();
+            $placeholderUser->is_placeholder = true;
+            // Reset authentication relevant properties on the placeholder user
+            $placeholderUser->password = null;
+            $placeholderUser->remember_token = null;
+            $placeholderUser->two_factor_secret = null;
+            $placeholderUser->two_factor_recovery_codes = null;
+            $placeholderUser->two_factor_confirmed_at = null;
+            $placeholderUser->email_verified_at = null;
+            $placeholderUser->pending_email = null;
+            $placeholderUser->current_team_id = null;
+            $placeholderUser->profile_photo_path = null;
+            $placeholderUser->save();
 
-        $member->user()->associate($placeholderUser);
-        $member->role = Role::Placeholder->value;
-        $member->save();
+            $member->user()->associate($placeholderUser);
+            $member->role = Role::Placeholder->value;
+            $member->save();
 
-        $this->userService->assignOrganizationEntitiesToDifferentUser($member->organization, $user, $placeholderUser);
-        if ($makeSureUserHasAtLeastOneOrganization) {
-            $this->userService->makeSureUserHasAtLeastOneOrganization($user);
-            $this->userService->makeSureUserHasCurrentOrganization($user);
-        }
+            $this->userService->assignOrganizationEntitiesToDifferentUser($member->organization, $user, $placeholderUser);
+            if ($makeSureUserHasAtLeastOneOrganization) {
+                $this->userService->makeSureUserHasAtLeastOneOrganization($user);
+                $this->userService->makeSureUserHasCurrentOrganization($user);
+            }
+        });
     }
 
     public function isEmailAlreadyMember(Organization $organization, string $email): bool

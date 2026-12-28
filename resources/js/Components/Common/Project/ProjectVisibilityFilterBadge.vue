@@ -4,7 +4,7 @@ import { GlobeAltIcon } from '@heroicons/vue/16/solid';
 import { DropdownMenuItem } from '@/packages/ui/src';
 import BaseFilterBadge from './BaseFilterBadge.vue';
 
-type VisibilityValue = 'public' | 'private' | 'all';
+type VisibilityValue = 'public' | 'team' | 'private' | 'all';
 
 const props = defineProps<{
     value: VisibilityValue;
@@ -17,6 +17,7 @@ const emit = defineEmits<{
 
 const visibilityOptions = [
     { id: 'public' as const, name: 'Public' },
+    { id: 'team' as const, name: 'Team & management' },
     { id: 'private' as const, name: 'Private' },
 ];
 

@@ -4,9 +4,12 @@ declare(strict_types=1);
 
 namespace App\Models;
 
+use App\Exceptions\Api\PrivateProjectOfOtherUserApiException;
 use App\Models\Concerns\AuditableThroughParent;
 use App\Models\Concerns\CustomAuditable;
 use App\Models\Concerns\HasUuids;
+use App\Models\Scopes\InPrivateProjectScope;
+use App\Service\PrivateProjects;
 use Database\Factories\ProjectMemberFactory;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -38,6 +41,24 @@ class ProjectMember extends Model implements AuditableContract, AuditableThrough
     use HasFactory;
 
     use HasUuids;
+
+    protected static function booted(): void
+    {
+        // Fork: memberships of the private projects of other users are hidden, see App\Service\PrivateProjects
+        static::addGlobalScope(new InPrivateProjectScope);
+
+        // Fork: a private project has no member but the user it belongs to
+        static::saving(function (ProjectMember $projectMember): void {
+            // System code (console, queue, bypass) is trusted and skips the lookup
+            if (PrivateProjects::viewerId() === null) {
+                return;
+            }
+            $project = PrivateProjects::findProjectUnscoped($projectMember->project_id);
+            if ($project !== null && $project->private_user_id !== null && $project->private_user_id !== $projectMember->user_id) {
+                throw new PrivateProjectOfOtherUserApiException;
+            }
+        });
+    }
 
     /**
      * The attributes that should be cast.

@@ -37,99 +37,102 @@ class DeletionService
 
     public function deleteOrganization(Organization $organization, bool $inTransaction = true, ?User $ignoreUser = null): void
     {
-        if ($inTransaction) {
-            DB::transaction(function () use ($organization): void {
-                $this->deleteOrganization($organization, false);
-            });
+        // Fork: system operation, has to see the private projects of everybody (App\Service\PrivateProjects)
+        PrivateProjects::bypass(function () use (&$organization, &$inTransaction, &$ignoreUser): void {
+            if ($inTransaction) {
+                DB::transaction(function () use ($organization): void {
+                    $this->deleteOrganization($organization, false);
+                });
 
-            return;
-        }
-
-        Log::debug('Start deleting organization', [
-            'organization_id' => $organization->getKey(),
-            'name' => $organization->name,
-            'owner_id' => $organization->user_id,
-        ]);
-
-        BeforeOrganizationDeletion::dispatch($organization);
-
-        // Delete all organization invitations
-        OrganizationInvitation::query()->whereBelongsTo($organization, 'organization')->delete();
-
-        // Delete all time entries
-        TimeEntry::query()->whereBelongsTo($organization, 'organization')->delete();
-
-        // Delete all tags
-        Tag::query()->whereBelongsTo($organization, 'organization')->delete();
-
-        // Delete all tasks
-        Task::query()->whereBelongsTo($organization, 'organization')->delete();
-
-        // Delete all project members
-        ProjectMember::query()->whereBelongsToOrganization($organization)->delete();
-
-        // Delete all projects
-        Project::query()->whereBelongsTo($organization, 'organization')->delete();
-
-        // Delete all clients
-        Client::query()->whereBelongsTo($organization, 'organization')->delete();
-
-        // Delete all reports
-        Report::query()->whereBelongsTo($organization, 'organization')->delete();
-
-        // Delete all goals
-        Goal::query()->whereBelongsTo($organization, 'organization')->delete();
-
-        // Reset the current organization
-        $organization->owner()
-            ->where('current_team_id', $organization->getKey())
-            ->update(['current_team_id' => null]);
-
-        $organization->users()
-            ->where('current_team_id', $organization->getKey())
-            ->update(['current_team_id' => null]);
-
-        // Delete all members
-        $users = $organization->users()
-            ->with([
-                'currentOrganization',
-            ])
-            ->get();
-
-        $members = Member::query()
-            ->whereBelongsTo($organization, 'organization')
-            ->get();
-        foreach ($members as $member) {
-            $member->delete();
-        }
-
-        // Make sure all users have at least one organization and delete placeholders
-        foreach ($users as $user) {
-            /** @var User $user */
-            if ($ignoreUser !== null && $user->is($ignoreUser)) {
-                continue;
+                return;
             }
-            if ($user->is_placeholder) {
-                $user->delete();
-            } else {
-                if ($user->current_team_id === $organization->getKey()) {
-                    $user->currentOrganization()->disassociate();
-                    $user->save();
+
+            Log::debug('Start deleting organization', [
+                'organization_id' => $organization->getKey(),
+                'name' => $organization->name,
+                'owner_id' => $organization->user_id,
+            ]);
+
+            BeforeOrganizationDeletion::dispatch($organization);
+
+            // Delete all organization invitations
+            OrganizationInvitation::query()->whereBelongsTo($organization, 'organization')->delete();
+
+            // Delete all time entries
+            TimeEntry::query()->whereBelongsTo($organization, 'organization')->delete();
+
+            // Delete all tags
+            Tag::query()->whereBelongsTo($organization, 'organization')->delete();
+
+            // Delete all tasks
+            Task::query()->whereBelongsTo($organization, 'organization')->delete();
+
+            // Delete all project members
+            ProjectMember::query()->whereBelongsToOrganization($organization)->delete();
+
+            // Delete all projects
+            Project::query()->whereBelongsTo($organization, 'organization')->delete();
+
+            // Delete all clients
+            Client::query()->whereBelongsTo($organization, 'organization')->delete();
+
+            // Delete all reports
+            Report::query()->whereBelongsTo($organization, 'organization')->delete();
+
+            // Delete all goals
+            Goal::query()->whereBelongsTo($organization, 'organization')->delete();
+
+            // Reset the current organization
+            $organization->owner()
+                ->where('current_team_id', $organization->getKey())
+                ->update(['current_team_id' => null]);
+
+            $organization->users()
+                ->where('current_team_id', $organization->getKey())
+                ->update(['current_team_id' => null]);
+
+            // Delete all members
+            $users = $organization->users()
+                ->with([
+                    'currentOrganization',
+                ])
+                ->get();
+
+            $members = Member::query()
+                ->whereBelongsTo($organization, 'organization')
+                ->get();
+            foreach ($members as $member) {
+                $member->delete();
+            }
+
+            // Make sure all users have at least one organization and delete placeholders
+            foreach ($users as $user) {
+                /** @var User $user */
+                if ($ignoreUser !== null && $user->is($ignoreUser)) {
+                    continue;
                 }
+                if ($user->is_placeholder) {
+                    $user->delete();
+                } else {
+                    if ($user->current_team_id === $organization->getKey()) {
+                        $user->currentOrganization()->disassociate();
+                        $user->save();
+                    }
 
-                $this->userService->makeSureUserHasAtLeastOneOrganization($user);
-                $this->userService->makeSureUserHasCurrentOrganization($user);
+                    $this->userService->makeSureUserHasAtLeastOneOrganization($user);
+                    $this->userService->makeSureUserHasCurrentOrganization($user);
+                }
             }
-        }
 
-        // Delete organization
-        $organization->delete();
+            // Delete organization
+            $organization->delete();
 
-        Log::debug('Finished deleting organization', [
-            'organization_id' => $organization->getKey(),
-            'name' => $organization->name,
-            'owner_id' => $organization->user_id,
-        ]);
+            Log::debug('Finished deleting organization', [
+                'organization_id' => $organization->getKey(),
+                'name' => $organization->name,
+                'owner_id' => $organization->user_id,
+            ]);
+        });
     }
 
     /**
@@ -137,58 +140,61 @@ class DeletionService
      */
     public function deleteUser(User $user, bool $inTransaction = true): void
     {
-        if ($inTransaction) {
-            DB::transaction(function () use ($user): void {
-                $this->deleteUser($user, false);
-            });
+        // Fork: system operation, has to see the private projects of everybody (App\Service\PrivateProjects)
+        PrivateProjects::bypass(function () use (&$user, &$inTransaction): void {
+            if ($inTransaction) {
+                DB::transaction(function () use ($user): void {
+                    $this->deleteUser($user, false);
+                });
 
-            return;
-        }
+                return;
+            }
 
-        Log::debug('Start deleting user', [
-            'id' => $user->getKey(),
-            'name' => $user->name,
-            'email' => $user->email,
-        ]);
+            Log::debug('Start deleting user', [
+                'id' => $user->getKey(),
+                'name' => $user->name,
+                'email' => $user->email,
+            ]);
 
-        $members = Member::query()->whereBelongsTo($user, 'user')
-            ->with([
-                'organization',
-                'user',
-            ])
-            ->get();
+            $members = Member::query()->whereBelongsTo($user, 'user')
+                ->with([
+                    'organization',
+                    'user',
+                ])
+                ->get();
 
-        foreach ($members as $member) {
+            foreach ($members as $member) {
+                /** @var Member $member */
+                if ($member->role === Role::Owner->value && $member->organization->users()->count() > 1) {
+                    throw new CanNotDeleteUserWhoIsOwnerOfOrganizationWithMultipleMembers;
+                }
+            }
+
+            BeforeUserDeletion::dispatch($user);
+
             /** @var Member $member */
-            if ($member->role === Role::Owner->value && $member->organization->users()->count() > 1) {
-                throw new CanNotDeleteUserWhoIsOwnerOfOrganizationWithMultipleMembers;
+            foreach ($members as $member) {
+                if ($member->role === Role::Owner->value) {
+                    $this->deleteOrganization($member->organization, false, $user);
+                } else {
+                    $this->memberService->makeMemberToPlaceholder($member, false);
+                }
             }
-        }
 
-        BeforeUserDeletion::dispatch($user);
+            // Note: Refresh tokens are deleted via the cascading foreign key on oauth_refresh_tokens.access_token_id
+            $user->accessTokens()->delete();
+            $user->authCodes()->delete();
 
-        /** @var Member $member */
-        foreach ($members as $member) {
-            if ($member->role === Role::Owner->value) {
-                $this->deleteOrganization($member->organization, false, $user);
-            } else {
-                $this->memberService->makeMemberToPlaceholder($member, false);
-            }
-        }
+            // Note: Since the deletion of the profile photo is not reversible via a database rollback this needs to be done last
+            $this->userService->deleteProfilePhoto($user);
 
-        // Note: Refresh tokens are deleted via the cascading foreign key on oauth_refresh_tokens.access_token_id
-        $user->accessTokens()->delete();
-        $user->authCodes()->delete();
+            $user->delete();
 
-        // Note: Since the deletion of the profile photo is not reversible via a database rollback this needs to be done last
-        $this->userService->deleteProfilePhoto($user);
-
-        $user->delete();
-
-        Log::debug('Finished deleting user', [
-            'id' => $user->getKey(),
-            'name' => $user->name,
-            'email' => $user->email,
-        ]);
+            Log::debug('Finished deleting user', [
+                'id' => $user->getKey(),
+                'name' => $user->name,
+                'email' => $user->email,
+            ]);
+        });
     }
 }

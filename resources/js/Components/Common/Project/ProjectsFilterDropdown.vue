@@ -19,7 +19,7 @@ import { NO_CLIENT_ID } from './constants';
 
 export interface ProjectFilters {
     status: 'active' | 'archived' | 'all';
-    visibility: 'public' | 'private' | 'all';
+    visibility: 'public' | 'team' | 'private' | 'all';
     clientIds: string[];
 }
 
@@ -39,6 +39,7 @@ const statusOptions = [
 
 const visibilityOptions = [
     { id: 'public' as const, name: 'Public' },
+    { id: 'team' as const, name: 'Team & management' },
     { id: 'private' as const, name: 'Private' },
 ];
 
@@ -52,7 +53,7 @@ function updateStatus(status: 'active' | 'archived' | 'all') {
     open.value = false;
 }
 
-function updateVisibility(visibility: 'public' | 'private' | 'all') {
+function updateVisibility(visibility: 'public' | 'team' | 'private' | 'all') {
     emit('update:filters', {
         ...props.filters,
         visibility,

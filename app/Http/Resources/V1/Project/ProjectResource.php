@@ -50,6 +50,8 @@ class ProjectResource extends BaseResource
             'spent_time' => $this->resource->spent_time,
             /** Whether the project is public */
             'is_public' => $this->resource->is_public,
+            /** Fork: private to the current user: nobody else sees the project, its tasks and its time entries */
+            'is_private' => $this->resource->private_user_id !== null,
         ];
     }
 }

@@ -82,6 +82,10 @@ class ProjectStoreRequest extends BaseFormRequest
             'is_public' => [
                 'boolean',
             ],
+            // Fork: private to the current user (nobody else sees the project, its tasks and its time entries, whatever their role)
+            'is_private' => [
+                'boolean',
+            ],
         ];
     }
 

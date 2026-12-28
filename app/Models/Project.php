@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace App\Models;
 
+use App\Exceptions\Api\ProjectCanNotBeMadePrivateApiException;
 use App\Models\Concerns\CustomAuditable;
 use App\Models\Concerns\HasUuids;
+use App\Models\Scopes\PrivateProjectScope;
 use Database\Factories\ProjectFactory;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Casts\Attribute;
@@ -27,6 +29,8 @@ use OwenIt\Auditing\Contracts\Auditable as AuditableContract;
  * @property string $client_id
  * @property int|null $billable_rate
  * @property bool $is_public
+ * @property string|null $private_user_id Fork: the only user that can see the project (null: not private)
+ * @property-read bool $is_private
  * @property bool $is_billable
  * @property-read bool $is_archived
  * @property int|null $estimated_time
@@ -92,6 +96,51 @@ class Project extends Model implements AuditableContract
     protected array $auditExclude = [
         'spent_time',
     ];
+
+    protected static function booted(): void
+    {
+        // Fork: private projects, see App\Service\PrivateProjects
+        static::addGlobalScope(new PrivateProjectScope);
+
+        static::saving(function (Project $project): void {
+            if ($project->private_user_id !== null) {
+                $project->is_public = false;
+            }
+            if ($project->exists && $project->private_user_id !== null && $project->isDirty('private_user_id')) {
+                $ownerId = $project->private_user_id;
+                $othersTrackTime = TimeEntry::query()
+                    ->withoutGlobalScopes()
+                    ->where('project_id', '=', $project->getKey())
+                    ->where('user_id', '!=', $ownerId)
+                    ->exists();
+                $othersAreMembers = ProjectMember::query()
+                    ->where('project_id', '=', $project->getKey())
+                    ->where('user_id', '!=', $ownerId)
+                    ->exists();
+                if ($othersTrackTime || $othersAreMembers) {
+                    throw new ProjectCanNotBeMadePrivateApiException;
+                }
+            }
+        });
+    }
+
+    /**
+     * @return BelongsTo<User, $this>
+     */
+    public function privateUser(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'private_user_id');
+    }
+
+    /**
+     * @return Attribute<bool, never>
+     */
+    protected function isPrivate(): Attribute
+    {
+        return Attribute::make(
+            get: fn (mixed $value, array $attributes) => isset($attributes['private_user_id']),
+        );
+    }
 
     public function getSpentTimeComputed(): ?int
     {

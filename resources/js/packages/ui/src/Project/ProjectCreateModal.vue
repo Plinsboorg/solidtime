@@ -43,6 +43,7 @@ const project = ref<CreateProjectBody>({
     is_billable: false,
     estimated_time: null,
     is_public: false,
+    is_private: false,
 });
 
 async function submit() {
@@ -56,6 +57,7 @@ async function submit() {
         is_billable: false,
         estimated_time: null,
         is_public: false,
+        is_private: false,
     };
 }
 
@@ -126,7 +128,9 @@ const currentClientName = computed(() => {
                     v-if="enableEstimatedTime"
                     v-model="project.estimated_time"
                     @submit="submit()"></EstimatedTimeSection>
-                <ProjectVisibilitySelect v-model="project.is_public"></ProjectVisibilitySelect>
+                <ProjectVisibilitySelect
+                    v-model="project.is_public"
+                    v-model:private="project.is_private"></ProjectVisibilitySelect>
             </FieldGroup>
         </template>
         <template #footer>

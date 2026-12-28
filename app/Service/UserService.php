@@ -14,6 +14,7 @@ use App\Enums\Weekday;
 use App\Events\AfterCreateOrganization;
 use App\Models\Member;
 use App\Models\Organization;
+use App\Models\Project;
 use App\Models\ProjectMember;
 use App\Models\TimeEntry;
 use App\Models\User;
@@ -100,21 +101,30 @@ class UserService
      */
     public function assignOrganizationEntitiesToDifferentUser(Organization $organization, User $fromUser, User $toUser): void
     {
-        // Time entries
-        TimeEntry::query()
-            ->whereBelongsTo($organization, 'organization')
-            ->whereBelongsTo($fromUser, 'user')
-            ->update([
-                'user_id' => $toUser->getKey(),
-            ]);
+        // Fork: system operation, has to see the private projects of everybody (App\Service\PrivateProjects)
+        PrivateProjects::bypass(function () use (&$organization, &$fromUser, &$toUser): void {
+            // Time entries
+            TimeEntry::query()
+                ->whereBelongsTo($organization, 'organization')
+                ->whereBelongsTo($fromUser, 'user')
+                ->update([
+                    'user_id' => $toUser->getKey(),
+                ]);
 
-        // Project members
-        ProjectMember::query()
-            ->whereBelongsToOrganization($organization)
-            ->whereBelongsTo($fromUser, 'user')
-            ->update([
-                'user_id' => $toUser->getKey(),
-            ]);
+            // Fork: private projects follow their time entries
+            Project::query()
+                ->whereBelongsTo($organization, 'organization')
+                ->where('private_user_id', '=', $fromUser->getKey())
+                ->update(['private_user_id' => $toUser->getKey()]);
+
+            // Project members
+            ProjectMember::query()
+                ->whereBelongsToOrganization($organization)
+                ->whereBelongsTo($fromUser, 'user')
+                ->update([
+                    'user_id' => $toUser->getKey(),
+                ]);
+        });
     }
 
     public function makeSureUserHasAtLeastOneOrganization(User $user): void

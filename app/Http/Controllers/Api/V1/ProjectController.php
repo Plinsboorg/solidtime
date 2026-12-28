@@ -104,6 +104,10 @@ class ProjectController extends Controller
         $project->billable_rate = $canUseBillableRates ? $request->getBillableRate() : null;
         $project->client_id = $request->input('client_id');
         $project->is_public = $request->getIsPublic();
+        // Fork: private projects, see App\Service\PrivateProjects
+        if ($request->boolean('is_private')) {
+            $project->private_user_id = $this->user()->getKey();
+        }
         if ($this->canAccessPremiumFeatures($organization) && $request->has('estimated_time')) {
             $project->estimated_time = $request->getEstimatedTime();
         }
@@ -135,6 +139,12 @@ class ProjectController extends Controller
         }
         if ($request->has('is_public')) {
             $project->is_public = $request->boolean('is_public');
+        }
+        // Fork: private projects. Only the user the project belongs to can see it, so whoever gets here may change it.
+        if ($request->has('is_private')) {
+            $project->private_user_id = $request->boolean('is_private')
+                ? ($project->private_user_id ?? $this->user()->getKey())
+                : null;
         }
         if ($this->canAccessPremiumFeatures($organization) && $request->has('estimated_time')) {
             $project->estimated_time = $request->getEstimatedTime();

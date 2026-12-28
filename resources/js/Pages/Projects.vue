@@ -40,7 +40,7 @@ interface ProjectTableState {
     filters: {
         clientIds: string[];
         status: 'active' | 'archived' | 'all';
-        visibility: 'public' | 'private' | 'all';
+        visibility: 'public' | 'team' | 'private' | 'all';
     };
 }
 
@@ -89,7 +89,13 @@ const filteredProjects = computed(() => {
         if (tableState.value.filters.visibility === 'public' && !project.is_public) {
             return false;
         }
-        if (tableState.value.filters.visibility === 'private' && project.is_public) {
+        if (
+            tableState.value.filters.visibility === 'team' &&
+            (project.is_public || project.is_private)
+        ) {
+            return false;
+        }
+        if (tableState.value.filters.visibility === 'private' && !project.is_private) {
             return false;
         }
 
@@ -194,7 +200,8 @@ const showBillableRate = computed(() => {
                     :value="tableState.filters.visibility"
                     @remove="removeVisibilityFilter"
                     @update:value="
-                        tableState.filters.visibility = $event as 'public' | 'private' | 'all'
+                        tableState.filters.visibility = $event as
+                            'public' | 'team' | 'private' | 'all'
                     " />
 
                 <ProjectClientFilterBadge

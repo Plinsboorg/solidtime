@@ -6,6 +6,7 @@ namespace App\Models;
 
 use App\Models\Concerns\CustomAuditable;
 use App\Models\Concerns\HasUuids;
+use App\Models\Scopes\InPrivateProjectScope;
 use Database\Factories\TaskFactory;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Casts\Attribute;
@@ -45,6 +46,12 @@ class Task extends Model implements AuditableContract
     use HasFactory;
 
     use HasUuids;
+
+    protected static function booted(): void
+    {
+        // Fork: tasks of the private projects of other users are hidden, see App\Service\PrivateProjects
+        static::addGlobalScope(new InPrivateProjectScope);
+    }
 
     /**
      * The attributes that should be cast.

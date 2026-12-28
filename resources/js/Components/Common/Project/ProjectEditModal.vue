@@ -46,6 +46,7 @@ const project = ref<CreateProjectBody>({
     is_billable: props.originalProject.is_billable,
     estimated_time: props.originalProject.estimated_time,
     is_public: props.originalProject.is_public,
+    is_private: props.originalProject.is_private,
 });
 
 async function submit() {
@@ -128,7 +129,9 @@ async function submitBillableRate() {
                     v-if="isAllowedToPerformPremiumAction()"
                     v-model="project.estimated_time"
                     @submit="submit()"></EstimatedTimeSection>
-                <ProjectVisibilitySelect v-model="project.is_public"></ProjectVisibilitySelect>
+                <ProjectVisibilitySelect
+                    v-model="project.is_public"
+                    v-model:private="project.is_private"></ProjectVisibilitySelect>
             </FieldGroup>
         </template>
         <template #footer>
