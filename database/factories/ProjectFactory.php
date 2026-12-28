@@ -9,6 +9,7 @@ use App\Models\Member;
 use App\Models\Organization;
 use App\Models\Project;
 use App\Models\ProjectMember;
+use App\Models\User;
 use App\Service\ColorService;
 use Illuminate\Database\Eloquent\Factories\Factory;
 use Illuminate\Support\Carbon;
@@ -98,6 +99,19 @@ class ProjectFactory extends Factory
         return $this->state(function (array $attributes): array {
             return [
                 'is_public' => false,
+            ];
+        });
+    }
+
+    /**
+     * Fork: private to one user (nobody else sees it, whatever their role)
+     */
+    public function privateTo(User $user): self
+    {
+        return $this->state(function (array $attributes) use ($user): array {
+            return [
+                'is_public' => false,
+                'private_user_id' => $user->getKey(),
             ];
         });
     }

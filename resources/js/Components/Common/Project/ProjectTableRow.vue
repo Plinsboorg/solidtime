@@ -10,6 +10,7 @@ import {
     TrashIcon,
     GlobeAltIcon,
     LockClosedIcon,
+    UserGroupIcon,
 } from '@heroicons/vue/20/solid';
 import { useClientsQuery } from '@/utils/useClientsQuery';
 import { useTasksQuery } from '@/utils/useTasksQuery';
@@ -154,13 +155,17 @@ const { locked: billableRatesLocked } = useBillableRatesLock();
                 </div>
                 <div
                     class="whitespace-nowrap px-3 py-4 text-sm text-text-primary flex space-x-1.5 items-center font-medium">
-                    <template v-if="project.is_public">
+                    <template v-if="project.is_private">
+                        <LockClosedIcon class="w-4 text-icon-default"></LockClosedIcon>
+                        <span>Private</span>
+                    </template>
+                    <template v-else-if="project.is_public">
                         <GlobeAltIcon class="w-4 text-icon-default"></GlobeAltIcon>
                         <span>Public</span>
                     </template>
                     <template v-else>
-                        <LockClosedIcon class="w-4 text-icon-default"></LockClosedIcon>
-                        <span>Private</span>
+                        <UserGroupIcon class="w-4 text-icon-default"></UserGroupIcon>
+                        <span>Team &amp; management</span>
                     </template>
                 </div>
                 <div

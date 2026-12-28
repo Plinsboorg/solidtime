@@ -60,6 +60,10 @@ class ProjectUpdateRequest extends BaseFormRequest
             'is_public' => [
                 'boolean',
             ],
+            // Fork: private to the current user (nobody else sees the project, its tasks and its time entries, whatever their role). Only a project that nobody else tracks time on and that has no other members can be made private.
+            'is_private' => [
+                'boolean',
+            ],
             'client_id' => [
                 'present',
                 'nullable',

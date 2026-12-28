@@ -136,7 +136,13 @@ const billableRatesLocked = computed(() => !canUseBillableRates());
                         Default Rate
                     </Badge>
                     <Badge v-if="!project?.is_billable"> Non-Billable </Badge>
-                    <Badge>{{ project?.is_public ? 'Public' : 'Private' }}</Badge>
+                    <Badge>{{
+                        project?.is_private
+                            ? 'Private'
+                            : project?.is_public
+                              ? 'Public'
+                              : 'Team & management'
+                    }}</Badge>
                 </div>
             </nav>
             <div>
@@ -185,7 +191,8 @@ const billableRatesLocked = computed(() => !canUseBillableRates());
                             @sort="handleSort"></TaskTable>
                     </Card>
                 </div>
-                <div v-if="canViewProjectMembers()">
+                <!-- Fork: a private project has no members but the person it belongs to -->
+                <div v-if="canViewProjectMembers() && !project?.is_private">
                     <CardTitle title="Project Members" :icon="UserGroupIcon">
                         <template #actions>
                             <SecondaryButton :icon="PlusIcon" @click="createProjectMember = true">

@@ -382,6 +382,7 @@ const ProjectResource = z
         estimated_time: z.union([z.number(), z.null()]),
         spent_time: z.number().int(),
         is_public: z.boolean(),
+        is_private: z.boolean(),
     })
     .passthrough();
 const ProjectStoreRequest = z
@@ -393,6 +394,7 @@ const ProjectStoreRequest = z
         client_id: z.union([z.string(), z.null()]).optional(),
         estimated_time: z.union([z.number(), z.null()]).optional(),
         is_public: z.boolean().optional(),
+        is_private: z.boolean().optional(),
     })
     .passthrough();
 const ProjectUpdateRequest = z
@@ -402,6 +404,7 @@ const ProjectUpdateRequest = z
         is_billable: z.boolean(),
         is_archived: z.boolean().optional(),
         is_public: z.boolean().optional(),
+        is_private: z.boolean().optional(),
         client_id: z.union([z.string(), z.null()]).optional(),
         billable_rate: z.union([z.number(), z.null()]).optional(),
         estimated_time: z.union([z.number(), z.null()]).optional(),

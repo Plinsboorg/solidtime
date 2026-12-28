@@ -20,6 +20,8 @@ use App\Exceptions\Api\PersonalAccessClientIsNotConfiguredException;
 use App\Exceptions\Api\PlanCalendarIsReadOnlyApiException;
 use App\Exceptions\Api\PlanCalendarSyncFailedApiException;
 use App\Exceptions\Api\PlanItemIsReadOnlyApiException;
+use App\Exceptions\Api\PrivateProjectOfOtherUserApiException;
+use App\Exceptions\Api\ProjectCanNotBeMadePrivateApiException;
 use App\Exceptions\Api\ThisPlaceholderCanNotBeInvitedUseTheMergeToolInsteadException;
 use App\Exceptions\Api\TimeEntryCanNotBeRestartedApiException;
 use App\Exceptions\Api\TimeEntryMemberCanNotBeChangedWhileRunningApiException;
@@ -36,6 +38,8 @@ return [
         PlanItemIsReadOnlyApiException::KEY => 'This plan item comes from an external calendar. Only its tracking category and reminders can be changed here.',
         PlanCalendarIsReadOnlyApiException::KEY => 'This calendar is a read-only import of an external calendar',
         PlanCalendarSyncFailedApiException::KEY => 'The calendar could not be synchronized: :reason',
+        PrivateProjectOfOtherUserApiException::KEY => 'This project is private: only the person it belongs to can track time on it or be its member.',
+        ProjectCanNotBeMadePrivateApiException::KEY => 'Only a project that nobody else tracks time on and that has no other members can be made private.',
         UserNotPlaceholderApiException::KEY => 'The given user is not a placeholder',
         TimeEntryCanNotBeRestartedApiException::KEY => 'Time entry is already stopped and can not be restarted',
         TimeEntryMemberCanNotBeChangedWhileRunningApiException::KEY => 'The member of a running time entry can not be changed',

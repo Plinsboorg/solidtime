@@ -5,9 +5,12 @@ declare(strict_types=1);
 namespace App\Models;
 
 use App\Enums\TimeEntryType;
+use App\Exceptions\Api\PrivateProjectOfOtherUserApiException;
 use App\Models\Concerns\CustomAuditable;
 use App\Models\Concerns\HasUuids;
+use App\Models\Scopes\InPrivateProjectScope;
 use App\Service\BillableRateService;
+use App\Service\PrivateProjects;
 use Carbon\CarbonInterval;
 use Database\Factories\TimeEntryFactory;
 use Illuminate\Database\Eloquent\Builder;
@@ -130,6 +133,21 @@ class TimeEntry extends Model implements AuditableContract
 
     protected static function booted(): void
     {
+        // Fork: time entries of the private projects of other users are hidden, see App\Service\PrivateProjects
+        static::addGlobalScope(new InPrivateProjectScope);
+
+        // Fork: only the user a private project belongs to can track time on it
+        static::saving(function (TimeEntry $timeEntry): void {
+            // System code (console, queue, bypass) is trusted and skips the lookup
+            if ($timeEntry->project_id === null || ! $timeEntry->isDirty(['project_id', 'user_id']) || PrivateProjects::viewerId() === null) {
+                return;
+            }
+            $project = PrivateProjects::findProjectUnscoped($timeEntry->project_id);
+            if ($project !== null && $project->private_user_id !== null && $project->private_user_id !== $timeEntry->user_id) {
+                throw new PrivateProjectOfOtherUserApiException;
+            }
+        });
+
         // Break entries can never be billable, have tags or belong to a project/task.
         static::saving(function (TimeEntry $timeEntry): void {
             if ($timeEntry->type === TimeEntryType::Break) {

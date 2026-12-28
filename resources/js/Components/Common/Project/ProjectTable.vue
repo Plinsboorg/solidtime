@@ -95,7 +95,7 @@ const columns = computed<SortableColumnDef<Project, SortColumn>[]>(() => [
     },
     {
         id: 'visibility',
-        accessorFn: (row: Project) => (row.is_public ? 1 : 0),
+        accessorFn: (row: Project) => (row.is_private ? 0 : row.is_public ? 2 : 1),
     },
 ]);
 
