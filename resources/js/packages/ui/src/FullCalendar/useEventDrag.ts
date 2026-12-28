@@ -4,7 +4,7 @@ import type { TimeEntry } from '@/packages/api/src';
 import { getLocalizedDayJs, getLocalizedDayJsFromMinutes } from '../utils/time';
 import type { CalendarSettings } from './calendarSettings';
 import type { CalendarEvent, DayEvent } from './calendarTypes';
-import { SLOT_HEIGHT, DRAG_THRESHOLD } from './calendarTypes';
+import { slotHeight, DRAG_THRESHOLD } from './calendarTypes';
 
 export function useEventDrag(params: {
     calendarSettings: Ref<CalendarSettings>;
@@ -52,7 +52,7 @@ export function useEventDrag(params: {
         dragOriginalHeight.value = dayEvent.height;
 
         const s = params.calendarSettings.value;
-        dragVisibleDurationMinutes.value = (dayEvent.height / SLOT_HEIGHT) * s.slotMinutes;
+        dragVisibleDurationMinutes.value = (dayEvent.height / slotHeight.value) * s.slotMinutes;
 
         const originDay = params.getDayFromClientX(e.clientX);
         dragOriginalDayStr.value = originDay;
@@ -69,7 +69,7 @@ export function useEventDrag(params: {
             const dayMidnight = getLocalizedDayJsFromMinutes(originDay, 0);
             const evStart = getLocalizedDayJs(ev.timeEntry.start);
             const eventStartFromGridStart = evStart.diff(dayMidnight, 'minute') - s.startHour * 60;
-            const segmentTopMinutes = (dayEvent.top / SLOT_HEIGHT) * s.slotMinutes;
+            const segmentTopMinutes = (dayEvent.top / slotHeight.value) * s.slotMinutes;
             dragEventStartOffsetMinutes = segmentTopMinutes - eventStartFromGridStart;
         } else {
             dragEventStartOffsetMinutes = 0;
@@ -199,7 +199,7 @@ export function useEventDrag(params: {
         const s = params.calendarSettings.value;
         const gridTotalMinutes = (s.endHour - s.startHour) * 60;
         const startMin = s.startHour * 60;
-        const currentTopMinutes = (dragCurrentTop.value / SLOT_HEIGHT) * s.slotMinutes;
+        const currentTopMinutes = (dragCurrentTop.value / slotHeight.value) * s.slotMinutes;
 
         const offset =
             dragCurrentDay.value === dragOriginalDayStr.value ? dragEventStartOffsetMinutes : 0;
