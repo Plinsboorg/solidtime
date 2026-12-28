@@ -131,6 +131,7 @@ function onRefresh() {
     <AppLayout
         title="Calendar"
         data-testid="calendar_view"
+        hide-mobile-top-bar
         main-class="p-0 min-h-0 overflow-hidden">
         <TimeEntryCalendar
             :time-entries="currentTimeEntries"
