@@ -589,12 +589,17 @@ const showCreateProject = ref(false);
             </slot>
         </template>
         <template #content>
-            <div>
+            <!-- Fork: never taller than the room on screen (a phone with the keyboard up); the list scrolls -->
+            <div
+                class="flex flex-col"
+                style="
+                    max-height: calc(var(--reka-popover-content-available-height, 100dvh) - 2px);
+                ">
                 <input
                     ref="searchInput"
                     :value="searchValue"
                     data-testid="client_dropdown_search"
-                    class="bg-card-background border-0 placeholder-text-tertiary text-sm text-text-primary py-2.5 focus:ring-0 border-b border-card-background-separator focus:border-card-background-separator w-full"
+                    class="shrink-0 bg-card-background border-0 placeholder-text-tertiary text-sm text-text-primary py-2.5 focus:ring-0 border-b border-card-background-separator focus:border-card-background-separator w-full"
                     placeholder="Search for a project or task..."
                     @input="updateSearchValue"
                     @keydown.enter.prevent="addClientIfNoneExists"
@@ -605,7 +610,7 @@ const showCreateProject = ref(false);
                     @keydown.left.prevent="collapseProject" />
                 <div
                     ref="dropdownViewport"
-                    class="w-[400px] max-w-[calc(100vw-2rem)] max-h-[350px] overflow-y-scroll relative"
+                    class="w-[400px] max-w-[calc(100vw-2rem)] max-h-[350px] min-h-0 overflow-y-scroll overscroll-contain relative"
                     @mousemove="mouseEnterHighlightActivated = true">
                     <div :style="{ height: `${totalSize}px`, width: '100%', position: 'relative' }">
                         <div
@@ -687,7 +692,9 @@ const showCreateProject = ref(false);
                         </div>
                     </div>
                 </div>
-                <div v-if="canCreateProject" class="hover:bg-card-background-active rounded-b-lg">
+                <div
+                    v-if="canCreateProject"
+                    class="shrink-0 hover:bg-card-background-active rounded-b-lg">
                     <button
                         class="text-text-primary w-full flex space-x-3 items-center px-4 py-3 text-xs font-semibold border-t border-card-background-separator"
                         @click="

@@ -672,6 +672,104 @@ let touch: {
     mode: 'pending' | 'swipe' | 'none';
 } | null = null;
 
+// Fork: a long press on an entry or a plan item picks it up: the press is handed to the desktop drag/resize
+// code as if it were a mouse press. Near the top or bottom edge it resizes, elsewhere it moves the item.
+const LONG_PRESS_MS = 350;
+let longPressTimer: ReturnType<typeof setTimeout> | null = null;
+let phoneItemDrag = false;
+let liftedEl: HTMLElement | null = null;
+
+function clearLongPress() {
+    if (longPressTimer) clearTimeout(longPressTimer);
+    longPressTimer = null;
+}
+
+function endPhoneItemDrag() {
+    phoneItemDrag = false;
+    liftedEl?.classList.remove('fc-event-lifted');
+    liftedEl = null;
+    document.removeEventListener('pointerup', endPhoneItemDrag);
+    document.removeEventListener('pointercancel', endPhoneItemDrag);
+}
+
+function pressEdge(el: HTMLElement, clientY: number): 'start' | 'end' | null {
+    const rect = el.getBoundingClientRect();
+    const zone = Math.min(20, rect.height / 4);
+    if (clientY - rect.top < zone) return 'start';
+    if (rect.bottom - clientY < zone) return 'end';
+    return null;
+}
+
+function startPhoneLongPress(
+    pointerId: number,
+    clientX: number,
+    clientY: number,
+    target: HTMLElement
+) {
+    longPressTimer = null;
+    if (!touch || touch.id !== pointerId || touch.mode !== 'pending') return;
+    const planEl = target.closest<HTMLElement>('.fc-scroller [data-plan-id]');
+    const eventEl = target.closest<HTMLElement>('[data-event-id]');
+    const fake = {
+        button: 0,
+        pointerId,
+        pointerType: 'mouse',
+        clientX,
+        clientY,
+        target,
+        preventDefault() {},
+        stopPropagation() {},
+    } as unknown as PointerEvent;
+    let started = false;
+    if (planEl) {
+        const id = planEl.getAttribute('data-plan-id');
+        const item = (props.planItems ?? []).find((p) => p.id === id);
+        if (item && !item.is_external && planEnabled.value) {
+            onPlanItemPointerDown(fake, item, pressEdge(planEl, clientY) ?? undefined);
+            started = true;
+        }
+        liftedEl = planEl;
+    } else if (eventEl) {
+        const id = eventEl.getAttribute('data-event-id');
+        const day = getDayFromClientX(clientX);
+        const dayEvent = day
+            ? (eventsByDay.value[day] ?? []).find((d) => d.event.id === id)
+            : undefined;
+        if (day && dayEvent) {
+            let edge = pressEdge(eventEl, clientY);
+            if (edge === 'start' && dayEvent.isClippedStart) edge = null;
+            if (edge === 'end' && (dayEvent.isClippedEnd || dayEvent.event.isRunning)) edge = null;
+            if (edge) {
+                onResizerPointerDown(fake, dayEvent.event, dayEvent, edge, day);
+                started = true;
+            } else if (!dayEvent.event.isRunning) {
+                onEventPointerDown(fake, dayEvent.event, dayEvent);
+                started = true;
+            }
+        }
+        liftedEl = eventEl;
+    }
+    if (!started) {
+        liftedEl = null;
+        return;
+    }
+    // The press is the drag's now: no tap, no swipe, and the scroller must not scroll (see onScrollerTouchMove)
+    touch = null;
+    removePhoneListeners();
+    phoneItemDrag = true;
+    liftedEl?.classList.add('fc-event-lifted');
+    navigator.vibrate?.(15);
+    document.addEventListener('pointerup', endPhoneItemDrag);
+    document.addEventListener('pointercancel', endPhoneItemDrag);
+}
+
+/** The phone's long press would open the context menu (and Android's text callout) */
+function onPhoneContextMenuCapture(e: Event) {
+    if (!isPhone.value) return;
+    e.preventDefault();
+    e.stopPropagation();
+}
+
 function onPhonePointerDownCapture(e: PointerEvent) {
     if (!isPhone.value || e.pointerType !== 'touch') return;
     const target = e.target as HTMLElement;
@@ -687,6 +785,13 @@ function onPhonePointerDownCapture(e: PointerEvent) {
         target,
         mode: 'pending',
     };
+    if (target.closest('[data-event-id]') || target.closest('.fc-scroller [data-plan-id]')) {
+        const { pointerId, clientX, clientY } = e;
+        longPressTimer = setTimeout(
+            () => startPhoneLongPress(pointerId, clientX, clientY, target),
+            LONG_PRESS_MS
+        );
+    }
     document.addEventListener('pointermove', onPhonePointerMove);
     document.addEventListener('pointerup', onPhonePointerUp);
     document.addEventListener('pointercancel', onPhonePointerCancel);
@@ -702,6 +807,7 @@ function onPhonePointerMove(e: PointerEvent) {
         } else if (Math.abs(dy) > 10) {
             touch.mode = 'none';
         }
+        if (touch.mode !== 'pending') clearLongPress();
     }
     if (touch.mode === 'swipe') {
         swipeOffset.value = dx;
@@ -758,6 +864,7 @@ async function commitSwipe(direction: 1 | -1) {
 
 function onPhonePointerUp(e: PointerEvent) {
     if (!touch || e.pointerId !== touch.id) return;
+    clearLongPress();
     const current = touch;
     touch = null;
     removePhoneListeners();
@@ -778,6 +885,7 @@ function onPhonePointerUp(e: PointerEvent) {
 }
 
 function onPhonePointerCancel() {
+    clearLongPress();
     const wasSwipe = touch?.mode === 'swipe';
     touch = null;
     removePhoneListeners();
@@ -820,6 +928,10 @@ function onScrollerTouchStart(e: TouchEvent) {
 }
 
 function onScrollerTouchMove(e: TouchEvent) {
+    if (phoneItemDrag) {
+        if (e.cancelable) e.preventDefault();
+        return;
+    }
     if (!pinch || e.touches.length !== 2) return;
     e.preventDefault();
     const geometry = pinchGeometry(e);
@@ -1496,7 +1608,8 @@ function getEventDurationSeconds(dayEvent: DayEvent, dayStr: string): number {
                         ref="rootRef"
                         class="fc h-full flex flex-col bg-default-background text-foreground font-inherit border border-border border-l-transparent overflow-hidden"
                         :class="{ 'fc-phone': isPhone }"
-                        @pointerdown.capture="onPhonePointerDownCapture">
+                        @pointerdown.capture="onPhonePointerDownCapture"
+                        @contextmenu.capture="onPhoneContextMenuCapture">
                         <div
                             class="fc-header-scroll flex border-b border-border shrink-0 sticky top-0 z-10 bg-default-background">
                             <!-- Fork: on phones the header moves with the day while swiping (Google Calendar style) -->
@@ -2212,6 +2325,18 @@ function getEventDurationSeconds(dayEvent: DayEvent, dayStr: string): number {
 </style>
 
 <style>
+/* Fork: on phones a finger on an entry scrolls the day like anywhere else; moving an entry takes a long press
+   (the desktop drag needs touch-action: none on the entries) */
+.fc-phone .fc-event {
+    touch-action: pan-y;
+}
+.fc-phone {
+    -webkit-touch-callout: none;
+}
+.fc-phone .fc-event-lifted {
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.5);
+    transform: scale(1.02);
+}
 /* Fork: connection between a plan item and its tracked time */
 .fc-event.fc-event-link-highlight {
     box-shadow:
