@@ -95,7 +95,8 @@ export function usePlanInteractions(params: {
         if (e.button !== 0) return;
         e.stopPropagation();
         if (e.pointerType === 'touch') {
-            // Touch: a tap opens the item (handled by the click event), a drag scrolls
+            // Touch: a tap opens the item (handled by the click event), a drag scrolls. A long press on a phone
+            // comes back here as a mouse-like press (fork: TimeEntryCalendar startPhoneLongPress).
             return;
         }
         e.preventDefault();

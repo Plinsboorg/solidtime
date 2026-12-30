@@ -3,7 +3,7 @@ import { Popover, PopoverContent, PopoverTrigger, Button } from '..';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '..';
 import { Field, FieldLabel } from '../field';
 import { Settings } from '@lucide/vue';
-import { ref, watch } from 'vue';
+import { ref, useSlots, watch } from 'vue';
 import type { CalendarSettings } from './calendarSettings';
 
 export type { CalendarSettings };
@@ -15,6 +15,9 @@ const props = defineProps<{
 const emit = defineEmits<{
     'update:settings': [value: CalendarSettings];
 }>();
+
+/** Fork: extra sections below the settings (the plan calendars on phones) */
+const slots = useSlots();
 
 const snapMinutes = ref(String(props.settings.snapMinutes));
 const startHour = ref(String(props.settings.startHour));
@@ -107,7 +110,14 @@ const hourOptions = Array.from({ length: 25 }, (_, i) => ({
                 <Settings class="h-4 w-4 text-muted-foreground" />
             </Button>
         </PopoverTrigger>
-        <PopoverContent align="end" class="w-72 p-4">
+        <PopoverContent
+            align="end"
+            :class="
+                slots.extra
+                    ? 'w-[22rem] max-w-[calc(100vw-1rem)] max-h-[calc(100dvh-5rem)] overflow-y-auto p-4'
+                    : 'w-72 p-4'
+            "
+            data-testid="calendar_settings_content">
             <div class="space-y-4">
                 <div class="text-sm font-semibold">Calendar Settings</div>
 
@@ -187,6 +197,10 @@ const hourOptions = Array.from({ length: 25 }, (_, i) => ({
                     </Select>
                 </Field>
             </div>
+            <template v-if="slots.extra">
+                <div class="my-4 border-t border-border"></div>
+                <slot name="extra" />
+            </template>
         </PopoverContent>
     </Popover>
 </template>

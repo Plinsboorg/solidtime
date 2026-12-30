@@ -40,6 +40,7 @@ const emit = defineEmits<{
                 <TabsList class="flex items-center space-x-0.5 sm:space-x-1">
                     <TabBarItem value="timeGridWeek">week</TabBarItem>
                     <TabBarItem value="timeGridDay">day</TabBarItem>
+                    <TabBarItem value="dayGridMonth">month</TabBarItem>
                 </TabsList>
             </Tabs>
             <CalendarSettingsPopover

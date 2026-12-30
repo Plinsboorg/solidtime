@@ -1,12 +1,13 @@
 <script setup lang="ts">
 /**
- * Fork: the calendar toolbar on phones, modelled on Google Calendar: the month (tap for a date picker), a
- * "today" button with today's date, and a menu for the view and the columns. Prev/next is a swipe on the grid.
+ * Fork: the calendar toolbar on phones: the month (tap for a date picker), a "Today" button with today's date,
+ * a "View" button that names the current view and opens the menu for the view and the columns, and the settings
+ * (with the plan calendars). Prev/next is a swipe on the grid.
  */
 import { computed, ref } from 'vue';
 import type { Dayjs } from 'dayjs';
 import { parseDate, type DateValue } from '@internationalized/date';
-import { ChevronDownIcon, ViewColumnsIcon } from '@heroicons/vue/20/solid';
+import { ChevronDownIcon } from '@heroicons/vue/20/solid';
 import { Popover, PopoverContent, PopoverTrigger } from '../../popover';
 import { Calendar } from '../..';
 import {
@@ -66,7 +67,10 @@ const views = [
     { value: 'timeGridDay', label: 'Day' },
     { value: 'timeGrid3Day', label: '3 days' },
     { value: 'timeGridWeek', label: 'Week' },
+    { value: 'dayGridMonth', label: 'Month' },
 ];
+
+const viewLabel = computed(() => views.find((v) => v.value === props.activeView)?.label ?? '');
 
 const columnOptions: { value: PlanColumns; label: string }[] = [
     { value: 'both', label: 'Plan and tracked' },
@@ -77,13 +81,13 @@ const columnOptions: { value: PlanColumns; label: string }[] = [
 
 <template>
     <div
-        class="flex h-12 shrink-0 items-center gap-1 bg-default-background pl-2 pr-1"
+        class="flex h-12 shrink-0 items-center gap-1 bg-default-background pl-1.5 pr-0.5"
         data-testid="calendar_mobile_toolbar">
         <Popover v-model:open="pickerOpen">
             <PopoverTrigger as-child>
                 <button
                     type="button"
-                    class="flex min-w-0 items-center gap-1 rounded-md px-2 py-1 text-xl font-medium text-text-primary"
+                    class="flex min-w-0 items-center gap-0.5 rounded-md px-1 py-1 text-lg font-medium text-text-primary"
                     data-testid="calendar_mobile_month">
                     <span class="truncate">{{ monthLabel }}</span>
                     <ChevronDownIcon
@@ -100,29 +104,27 @@ const columnOptions: { value: PlanColumns; label: string }[] = [
             </PopoverContent>
         </Popover>
 
-        <div class="ml-auto flex items-center gap-0.5">
+        <div class="ml-auto flex shrink-0 items-center gap-1">
             <button
                 type="button"
-                class="flex h-10 w-10 items-center justify-center rounded-full"
-                aria-label="today"
+                class="flex h-8 items-center gap-1 rounded-full border border-border-secondary px-2.5 text-sm text-text-secondary"
+                aria-label="Today"
                 data-testid="calendar_mobile_today"
                 @click="emit('today')">
-                <span
-                    class="relative flex h-[22px] w-[22px] items-center justify-center rounded-[5px] border-2 border-text-secondary pt-0.5 text-[0.6875rem] font-bold leading-none text-text-secondary">
-                    {{ today.date() }}
-                </span>
+                <span>Today</span>
+                <span class="font-semibold text-text-primary tabular-nums">{{ today.date() }}</span>
             </button>
-
-            <slot name="extra" />
 
             <DropdownMenu>
                 <DropdownMenuTrigger as-child>
                     <button
                         type="button"
-                        class="flex h-10 w-10 items-center justify-center rounded-full text-text-secondary"
+                        class="flex h-8 items-center gap-1 rounded-full border border-border-secondary pl-2.5 pr-1.5 text-sm text-text-secondary"
                         aria-label="View"
                         data-testid="calendar_mobile_view_menu">
-                        <ViewColumnsIcon class="h-5 w-5" />
+                        <span>View</span>
+                        <span class="font-semibold text-text-primary">{{ viewLabel }}</span>
+                        <ChevronDownIcon class="-ml-0.5 h-4 w-4 text-muted-foreground" />
                     </button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" class="min-w-48">
@@ -159,20 +161,23 @@ const columnOptions: { value: PlanColumns; label: string }[] = [
             <CalendarSettingsPopover
                 class="fc-mobile-settings"
                 :settings="settings"
-                @update:settings="(v) => emit('update:settings', v)" />
+                @update:settings="(v) => emit('update:settings', v)">
+                <template v-if="$slots['settings-extra']" #extra>
+                    <slot name="settings-extra" />
+                </template>
+            </CalendarSettingsPopover>
         </div>
     </div>
 </template>
 
 <style scoped>
-/* The shared settings and calendars buttons are outlined boxes on desktop, plain icons here */
-:deep(button[aria-label='Calendar settings']),
-:deep(button[aria-label='Plan calendars']) {
+/* The shared settings button is an outlined box on desktop, a plain icon here */
+:deep(button[aria-label='Calendar settings']) {
     border: 0;
     box-shadow: none;
     background: transparent;
-    height: 2.5rem;
-    width: 2.5rem;
+    height: 2.25rem;
+    width: 2.25rem;
     border-radius: 9999px;
     padding: 0;
     justify-content: center;

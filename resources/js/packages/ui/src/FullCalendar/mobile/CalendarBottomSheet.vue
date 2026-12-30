@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
  * Fork: the dialogs of the calendar on a phone. Opens at 90% of the screen; the chevron (or a swipe down on the
- * header) collapses it to its header so that the calendar is usable again, e.g. to drag the time of a new item.
+ * header or on the form at its top) collapses it to its header so that the calendar is usable again, e.g. to drag the time of a new item.
  */
 import { nextTick, onUnmounted, ref, watch } from 'vue';
 import { ChevronDownIcon, ChevronUpIcon, XMarkIcon } from '@heroicons/vue/20/solid';
@@ -90,43 +90,76 @@ async function submit() {
     emit('submit');
 }
 
-// --- dragging the header up/down -----------------------------------------------
+// --- dragging the sheet up/down ------------------------------------------------
+// From anywhere on the header (the chevron and the buttons included: a drag there does not click them), and
+// down from the form when it is scrolled to its top, like a native bottom sheet.
 let startY = 0;
 let startTime = 0;
 let pointerId: number | null = null;
+let moved = false;
 
-function onHeaderPointerDown(e: PointerEvent) {
-    if ((e.target as HTMLElement).closest('button')) return;
-    pointerId = e.pointerId;
-    startY = e.clientY;
+function beginDrag(y: number) {
+    startY = y;
     startTime = Date.now();
+    moved = false;
     dragging.value = true;
     dragOffset.value = 0;
-    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
 }
 
-function onHeaderPointerMove(e: PointerEvent) {
-    if (!dragging.value || e.pointerId !== pointerId) return;
-    const dy = e.clientY - startY;
+function moveDrag(y: number) {
+    const dy = y - startY;
+    if (Math.abs(dy) >= 6) moved = true;
     // An expanded sheet does not go further up, a collapsed one does not go further down
     dragOffset.value = minimized.value ? Math.min(0, dy) : Math.max(0, dy);
 }
 
-function onHeaderPointerUp(e: PointerEvent) {
-    if (!dragging.value || e.pointerId !== pointerId) return;
-    const dy = e.clientY - startY;
+/** Returns whether the gesture was a drag (not a tap) */
+function endDrag(y: number): boolean {
+    const dy = y - startY;
     const fast = Math.abs(dy) / Math.max(1, Date.now() - startTime) > 0.5;
     dragging.value = false;
     dragOffset.value = 0;
-    pointerId = null;
-    if (Math.abs(dy) < 6) {
-        // A tap on the header of a collapsed sheet opens it
-        if (minimized.value) minimized.value = false;
-        return;
-    }
+    if (!moved) return false;
     if (!minimized.value && (dy > 80 || (fast && dy > 20))) {
         minimized.value = true;
     } else if (minimized.value && (dy < -60 || (fast && dy < -20))) {
+        minimized.value = false;
+    }
+    return true;
+}
+
+function swallowNextClick() {
+    const swallow = (ev: Event) => {
+        ev.stopPropagation();
+        ev.preventDefault();
+    };
+    window.addEventListener('click', swallow, { capture: true, once: true });
+    setTimeout(() => window.removeEventListener('click', swallow, { capture: true }), 400);
+}
+
+function onHeaderPointerDown(e: PointerEvent) {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    pointerId = e.pointerId;
+    beginDrag(e.clientY);
+}
+
+function onHeaderPointerMove(e: PointerEvent) {
+    if (!dragging.value || e.pointerId !== pointerId) return;
+    if (!moved && Math.abs(e.clientY - startY) >= 6) {
+        // Only now: a capture at pointerdown would take the click away from the buttons
+        (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    }
+    moveDrag(e.clientY);
+}
+
+function onHeaderPointerUp(e: PointerEvent) {
+    if (!dragging.value || e.pointerId !== pointerId) return;
+    pointerId = null;
+    const onButton = !!(e.target as HTMLElement).closest('button');
+    if (endDrag(e.clientY)) {
+        swallowNextClick();
+    } else if (!onButton && minimized.value) {
+        // A tap on the header of a collapsed sheet opens it
         minimized.value = false;
     }
 }
@@ -136,6 +169,57 @@ function onHeaderPointerCancel() {
     dragOffset.value = 0;
     pointerId = null;
 }
+
+// The form: a pull down while it is at its top drags the sheet instead of scrolling
+const bodyRef = ref<HTMLElement | null>(null);
+let bodyTouch: { id: number; y: number; active: boolean } | null = null;
+
+function onBodyTouchStart(e: TouchEvent) {
+    if (e.touches.length !== 1 || minimized.value) {
+        bodyTouch = null;
+        return;
+    }
+    bodyTouch = { id: e.touches[0]!.identifier, y: e.touches[0]!.clientY, active: false };
+}
+
+function onBodyTouchMove(e: TouchEvent) {
+    if (!bodyTouch) return;
+    const t = Array.from(e.touches).find((x) => x.identifier === bodyTouch!.id);
+    if (!t) return;
+    if (!bodyTouch.active) {
+        const dy = t.clientY - bodyTouch.y;
+        if (Math.abs(dy) < 6) return;
+        if (dy < 0 || (bodyRef.value?.scrollTop ?? 0) > 0) {
+            bodyTouch = null;
+            return;
+        }
+        bodyTouch.active = true;
+        beginDrag(bodyTouch.y);
+        (document.activeElement as HTMLElement | null)?.blur?.();
+    }
+    e.preventDefault();
+    moveDrag(t.clientY);
+}
+
+function onBodyTouchEnd(e: TouchEvent) {
+    if (!bodyTouch) return;
+    const current = bodyTouch;
+    bodyTouch = null;
+    if (!current.active) return;
+    const t = Array.from(e.changedTouches).find((x) => x.identifier === current.id);
+    if (endDrag(t ? t.clientY : startY)) swallowNextClick();
+}
+
+watch(bodyRef, (el, old) => {
+    old?.removeEventListener('touchstart', onBodyTouchStart);
+    old?.removeEventListener('touchmove', onBodyTouchMove);
+    old?.removeEventListener('touchend', onBodyTouchEnd);
+    old?.removeEventListener('touchcancel', onBodyTouchEnd);
+    el?.addEventListener('touchstart', onBodyTouchStart, { passive: true });
+    el?.addEventListener('touchmove', onBodyTouchMove, { passive: false });
+    el?.addEventListener('touchend', onBodyTouchEnd);
+    el?.addEventListener('touchcancel', onBodyTouchEnd);
+});
 </script>
 
 <template>
@@ -222,6 +306,7 @@ function onHeaderPointerCancel() {
                         </div>
                     </div>
                     <div
+                        ref="bodyRef"
                         class="min-h-0 flex-1 overflow-y-auto overscroll-contain border-t border-border pb-[env(safe-area-inset-bottom)]"
                         :inert="minimized || undefined">
                         <slot />
