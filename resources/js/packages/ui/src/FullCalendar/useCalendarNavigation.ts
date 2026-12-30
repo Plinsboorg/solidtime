@@ -17,6 +17,20 @@ export function useCalendarNavigation(callbacks: {
     }
 
     const viewDays = computed<Dayjs[]>(() => {
+        // Fork: the month view shows whole weeks from the week of the 1st to the week of the last day
+        if (activeView.value === 'dayGridMonth') {
+            const firstDay = getFirstDay();
+            const monthStart = currentDate.value.startOf('month');
+            const gridStart = monthStart.subtract((monthStart.day() - firstDay + 7) % 7, 'day');
+            const monthEnd = currentDate.value.endOf('month').startOf('day');
+            const gridEnd = monthEnd.add((firstDay + 6 - monthEnd.day() + 7) % 7, 'day');
+            const days: Dayjs[] = [];
+            for (let d = gridStart; !d.isAfter(gridEnd); d = d.add(1, 'day')) {
+                days.push(d);
+            }
+            return days;
+        }
+
         const numDays = activeView.value === 'timeGridWeek' ? 7 : 1;
 
         if (numDays === 1) {
@@ -43,6 +57,7 @@ export function useCalendarNavigation(callbacks: {
     const rangeLabel = computed(() => {
         const days = viewDays.value;
         if (days.length === 0) return '';
+        if (activeView.value === 'dayGridMonth') return currentDate.value.format('MMMM YYYY');
         return getDateRangeLabel(days[0]!, days[days.length - 1]!);
     });
 
@@ -62,13 +77,19 @@ export function useCalendarNavigation(callbacks: {
     }
 
     function handlePrev() {
-        currentDate.value = currentDate.value.subtract(stepDays(), 'day');
+        currentDate.value =
+            activeView.value === 'dayGridMonth'
+                ? currentDate.value.subtract(1, 'month')
+                : currentDate.value.subtract(stepDays(), 'day');
         emitDatesChange();
         callbacks.scrollToCurrentTime();
     }
 
     function handleNext() {
-        currentDate.value = currentDate.value.add(stepDays(), 'day');
+        currentDate.value =
+            activeView.value === 'dayGridMonth'
+                ? currentDate.value.add(1, 'month')
+                : currentDate.value.add(stepDays(), 'day');
         emitDatesChange();
         callbacks.scrollToCurrentTime();
     }

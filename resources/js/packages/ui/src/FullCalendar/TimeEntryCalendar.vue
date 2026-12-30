@@ -66,7 +66,8 @@ import { formatHumanReadableDuration, formatTime } from '../utils/time';
 import PlanDayColumn from './plan/PlanDayColumn.vue';
 import PlanItemModal from './plan/PlanItemModal.vue';
 import PlanToolbarControls from './plan/PlanToolbarControls.vue';
-import PlanCalendarsPopover from './plan/PlanCalendarsPopover.vue';
+import PlanCalendarsPanel from './plan/PlanCalendarsPanel.vue';
+import MonthGrid from './MonthGrid.vue';
 import PlanLinkTimeEntryModal from './plan/PlanLinkTimeEntryModal.vue';
 import { usePlanEvents } from './plan/usePlanEvents';
 import { usePlanInteractions } from './plan/usePlanInteractions';
@@ -189,6 +190,7 @@ const {
 
 const {
     activeView,
+    currentDate,
     viewDays,
     rangeLabel,
     emitDatesChange,
@@ -724,14 +726,20 @@ async function animateSwipeBack() {
 }
 
 async function commitSwipe(direction: 1 | -1) {
-    const width = gridAreaRef.value?.clientWidth ?? window.innerWidth;
+    // Fork: on the phone day view the page is the whole row (hours included), not only the columns
+    const width =
+        (phoneDayView.value ? scrollerRef.value?.clientWidth : gridAreaRef.value?.clientWidth) ??
+        window.innerWidth;
     swipeAnimating.value = true;
     swipeOffset.value = -direction * width;
     await wait(180);
     // Fork: on the phone day view the neighbour page is now exactly where the new day goes: switch in place
     if (phoneDayView.value) {
+        // Keep the scroll position: the neighbour page was shown at it, a jump would show as a jerk at the end
+        keepScrollOnce = true;
         if (direction === 1) handleNext();
         else handlePrev();
+        keepScrollOnce = false;
         swipeAnimating.value = false;
         swipeOffset.value = 0;
         return;
@@ -946,16 +954,36 @@ function phoneTrackedLabel(day: Dayjs): string {
     );
 }
 
+function formatMonthDuration(seconds: number): string {
+    return formatHumanReadableDuration(
+        seconds,
+        organization?.value?.interval_format,
+        organization?.value?.number_format
+    );
+}
+
+/** Fork: a tap on a day of the month view opens that day */
+function openDayFromMonth(day: Dayjs) {
+    goToDate(day);
+    handleChangeView('timeGridDay');
+}
+
 const phoneDayView = computed(() => isPhone.value && activeView.value === 'timeGridDay');
+const showAllDayRow = computed(
+    () => planHasAllDayItems.value || (phoneDayView.value && peekPlanHasAllDayItems.value)
+);
 
 // Fork: the phone day view pages like Google Calendar: while swiping, the whole day (date, hours, columns) moves
 // as one page, with the previous and the next day attached to its sides. Their data is already loaded (the
 // calendar fetches one period before and after).
-const peekDays = computed<Dayjs[]>(() => {
-    if (!phoneDayView.value || (swipeOffset.value === 0 && !swipeAnimating.value)) return [];
+const neighbourDays = computed<Dayjs[]>(() => {
+    if (!phoneDayView.value) return [];
     const day = viewDays.value[0]!;
     return [day.subtract(1, 'day'), day.add(1, 'day')];
 });
+const peekDays = computed<Dayjs[]>(() =>
+    swipeOffset.value === 0 && !swipeAnimating.value ? [] : neighbourDays.value
+);
 const emptyIdSet = new Set<string>();
 const peekPages = computed(() =>
     peekDays.value.map((day, index) => ({
@@ -976,13 +1004,19 @@ const { eventsByDay: peekEventsByDay } = useCalendarEvents({
     minutesToPixels,
     timeToMinutesFromMidnight,
 });
-const { eventsByDay: peekPlanEventsByDay } = usePlanEvents({
+// The plan of the neighbours is computed all the time: the all-day row is kept when a neighbour has one, so
+// the header does not change height at the end of a swipe
+const {
+    eventsByDay: peekPlanEventsByDay,
+    allDayByDay: peekPlanAllDayByDay,
+    hasAllDayItems: peekPlanHasAllDayItems,
+} = usePlanEvents({
     planItems: () => props.planItems ?? [],
     planCalendars: () => props.planCalendars ?? [],
     projects: () => props.projects,
     tasks: () => props.tasks,
     calendarSettings,
-    viewDays: peekDays,
+    viewDays: neighbourDays,
     currentTime,
     cssBackground,
     minutesToPixels,
@@ -1152,7 +1186,11 @@ function guardedSlotPointerDown(e: PointerEvent) {
     onSlotPointerDown(e);
 }
 
+/** Fork: set while the phone day pager switches days, so the hours do not jump */
+let keepScrollOnce = false;
+
 const scrollToCurrentTime = () => {
+    if (keepScrollOnce) return;
     nextTick(() => {
         if (!scrollerRef.value) return;
         const now = getLocalizedDayJs();
@@ -1391,7 +1429,7 @@ function getEventDurationSeconds(dayEvent: DayEvent, dayStr: string): number {
         <template v-if="!loading">
             <MobileCalendarToolbar
                 v-if="isPhone"
-                :date="viewDays[0]!"
+                :date="activeView === 'dayGridMonth' ? currentDate : viewDays[0]!"
                 :active-view="activeView"
                 :settings="calendarSettings"
                 :columns="planActions ? planSettings.columns : null"
@@ -1400,8 +1438,8 @@ function getEventDurationSeconds(dayEvent: DayEvent, dayStr: string): number {
                 @go-to-date="goToDate"
                 @update:columns="(v) => (planSettings.columns = v)"
                 @update:settings="onSettingsUpdate">
-                <template v-if="planActions" #extra>
-                    <PlanCalendarsPopover
+                <template v-if="planActions" #settings-extra>
+                    <PlanCalendarsPanel
                         :calendars="planCalendars ?? []"
                         :projects="projects"
                         :create-calendar="planActions.createCalendar"
@@ -1438,7 +1476,22 @@ function getEventDurationSeconds(dayEvent: DayEvent, dayStr: string): number {
                     as="div"
                     class="flex-1 min-h-0"
                     @contextmenu="onCalendarContextMenu">
+                    <MonthGrid
+                        v-if="activeView === 'dayGridMonth'"
+                        :days="viewDays"
+                        :month="currentDate"
+                        :events-by-day="eventsByDay"
+                        :plan-events-by-day="planEventsByDay"
+                        :plan-all-day-by-day="planAllDayByDay"
+                        :show-plan="showPlan"
+                        :show-tracked="showTracked"
+                        :daily-totals="dailyTotals"
+                        :format-duration="formatMonthDuration"
+                        @open-day="openDayFromMonth"
+                        @prev="handlePrev"
+                        @next="handleNext" />
                     <div
+                        v-else
                         ref="rootRef"
                         class="fc h-full flex flex-col bg-default-background text-foreground font-inherit border border-border border-l-transparent overflow-hidden"
                         :class="{ 'fc-phone': isPhone }"
@@ -1549,7 +1602,7 @@ function getEventDurationSeconds(dayEvent: DayEvent, dayStr: string): number {
                                             <span>Tracked</span>
                                         </div>
                                         <div
-                                            v-if="showPlan && planHasAllDayItems"
+                                            v-if="showPlan && showAllDayRow"
                                             class="mt-2 -mb-1 space-y-0.5 text-left min-h-[1.25rem]"
                                             data-testid="plan_all_day_row">
                                             <button
@@ -1614,6 +1667,22 @@ function getEventDurationSeconds(dayEvent: DayEvent, dayStr: string): number {
                                             class="grid grid-cols-2 text-center text-[0.625rem] uppercase tracking-wide text-muted-foreground mt-1">
                                             <span>Plan</span>
                                             <span>Tracked</span>
+                                        </div>
+                                        <div
+                                            v-if="showPlan && showAllDayRow"
+                                            class="mt-2 -mb-1 space-y-0.5 text-left min-h-[1.25rem]">
+                                            <div
+                                                v-for="allDayEvent in peekPlanAllDayByDay[
+                                                    page.dayStr
+                                                ] || []"
+                                                :key="allDayEvent.id"
+                                                class="block w-full truncate rounded-sm border-l-[3px] px-1 text-left text-2xs leading-5 text-foreground"
+                                                :style="{
+                                                    backgroundColor: allDayEvent.backgroundColor,
+                                                    borderColor: allDayEvent.borderColor,
+                                                }">
+                                                {{ allDayEvent.item.title }}
+                                            </div>
                                         </div>
                                     </div>
                                 </div>
