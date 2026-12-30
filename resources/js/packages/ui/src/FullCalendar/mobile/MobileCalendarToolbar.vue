@@ -81,13 +81,13 @@ const columnOptions: { value: PlanColumns; label: string }[] = [
 
 <template>
     <div
-        class="flex h-12 shrink-0 items-center gap-1 bg-default-background pl-2 pr-1"
+        class="flex h-12 shrink-0 items-center gap-1 bg-default-background pl-1.5 pr-0.5"
         data-testid="calendar_mobile_toolbar">
         <Popover v-model:open="pickerOpen">
             <PopoverTrigger as-child>
                 <button
                     type="button"
-                    class="flex min-w-0 items-center gap-1 rounded-md px-2 py-1 text-xl font-medium text-text-primary"
+                    class="flex min-w-0 items-center gap-0.5 rounded-md px-1 py-1 text-lg font-medium text-text-primary"
                     data-testid="calendar_mobile_month">
                     <span class="truncate">{{ monthLabel }}</span>
                     <ChevronDownIcon
@@ -104,10 +104,10 @@ const columnOptions: { value: PlanColumns; label: string }[] = [
             </PopoverContent>
         </Popover>
 
-        <div class="ml-auto flex shrink-0 items-center gap-1.5">
+        <div class="ml-auto flex shrink-0 items-center gap-1">
             <button
                 type="button"
-                class="flex h-9 items-center gap-1 rounded-full border border-border-secondary px-3 text-sm text-text-secondary"
+                class="flex h-8 items-center gap-1 rounded-full border border-border-secondary px-2.5 text-sm text-text-secondary"
                 aria-label="Today"
                 data-testid="calendar_mobile_today"
                 @click="emit('today')">
@@ -119,12 +119,12 @@ const columnOptions: { value: PlanColumns; label: string }[] = [
                 <DropdownMenuTrigger as-child>
                     <button
                         type="button"
-                        class="flex h-9 items-center gap-1 rounded-full border border-border-secondary pl-3 pr-2 text-sm text-text-secondary"
+                        class="flex h-8 items-center gap-1 rounded-full border border-border-secondary pl-2.5 pr-1.5 text-sm text-text-secondary"
                         aria-label="View"
                         data-testid="calendar_mobile_view_menu">
                         <span>View</span>
                         <span class="font-semibold text-text-primary">{{ viewLabel }}</span>
-                        <ChevronDownIcon class="h-4 w-4 text-muted-foreground" />
+                        <ChevronDownIcon class="-ml-0.5 h-4 w-4 text-muted-foreground" />
                     </button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" class="min-w-48">
@@ -176,8 +176,8 @@ const columnOptions: { value: PlanColumns; label: string }[] = [
     border: 0;
     box-shadow: none;
     background: transparent;
-    height: 2.5rem;
-    width: 2.5rem;
+    height: 2.25rem;
+    width: 2.25rem;
     border-radius: 9999px;
     padding: 0;
     justify-content: center;

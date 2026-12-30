@@ -207,21 +207,18 @@ const gridStyle = computed(() => ({
                     :class="{ 'opacity-50': !cell.inMonth }"
                     :data-testid="'calendar_month_day_' + cell.key"
                     @click="open(cell.day)">
-                    <span class="flex items-center justify-between gap-0.5 px-0.5">
-                        <span
-                            class="flex h-5 min-w-5 items-center justify-center rounded-full text-xs font-medium"
-                            :class="
-                                cell.isToday
-                                    ? 'bg-accent-default text-white px-1'
-                                    : 'text-text-primary'
-                            ">
-                            {{ cell.day.date() }}
-                        </span>
-                        <span
-                            v-if="cell.total"
-                            class="truncate text-[0.625rem] text-muted-foreground">
-                            {{ cell.total }}
-                        </span>
+                    <span
+                        class="flex h-5 min-w-5 items-center justify-center self-start rounded-full text-xs font-medium"
+                        :class="
+                            cell.isToday ? 'bg-accent-default text-white px-1' : 'text-text-primary'
+                        ">
+                        {{ cell.day.date() }}
+                    </span>
+                    <span
+                        v-if="cell.total"
+                        class="truncate px-0.5 text-[0.625rem] leading-3 text-muted-foreground tabular-nums"
+                        data-testid="calendar_month_total">
+                        {{ cell.total }}
                     </span>
                     <span
                         v-for="label in cell.labels"
