@@ -445,8 +445,21 @@ function clampPhoneZoom(zoom: number): number {
 }
 const phoneZoom = ref(clampPhoneZoom(phoneZoomStored.value));
 
+// Fork: on desktop Ctrl + mouse wheel (and a touchpad pinch, which browsers report as Ctrl + wheel) zooms the time axis
+const DESKTOP_MIN_ZOOM = 0.5;
+const DESKTOP_MAX_ZOOM = 4;
+const desktopZoomStored = useLocalStorage('solidtime-calendar-desktop-zoom', 1);
+function clampDesktopZoom(zoom: number): number {
+    return Number.isFinite(zoom) ? Math.min(DESKTOP_MAX_ZOOM, Math.max(DESKTOP_MIN_ZOOM, zoom)) : 1;
+}
+const desktopZoom = ref(clampDesktopZoom(desktopZoomStored.value));
+
 function fitSlotsToScreen() {
-    if (!isPhone.value || !scrollerRef.value) {
+    if (!isPhone.value) {
+        slotHeight.value = SLOT_HEIGHT * desktopZoom.value;
+        return;
+    }
+    if (!scrollerRef.value) {
         slotHeight.value = SLOT_HEIGHT;
         return;
     }
@@ -715,6 +728,14 @@ async function commitSwipe(direction: 1 | -1) {
     swipeAnimating.value = true;
     swipeOffset.value = -direction * width;
     await wait(180);
+    // Fork: on the phone day view the neighbour page is now exactly where the new day goes: switch in place
+    if (phoneDayView.value) {
+        if (direction === 1) handleNext();
+        else handlePrev();
+        swipeAnimating.value = false;
+        swipeOffset.value = 0;
+        return;
+    }
     swipeAnimating.value = false;
     if (direction === 1) handleNext();
     else handlePrev();
@@ -817,6 +838,46 @@ useEventListener(scrollerRef, 'touchmove', onScrollerTouchMove, { passive: false
 useEventListener(scrollerRef, 'touchend', onScrollerTouchEnd);
 useEventListener(scrollerRef, 'touchcancel', onScrollerTouchEnd);
 
+// Fork: desktop wheel gestures. Ctrl + wheel zooms the time axis around the pointer; tilting the wheel left or
+// right (horizontal wheel) goes to the previous or next period, once per gesture.
+const WHEEL_NAVIGATION_THRESHOLD = 40;
+const WHEEL_GESTURE_GAP_MS = 300;
+let horizontalWheel = { delta: 0, done: false };
+let horizontalWheelTimer: ReturnType<typeof setTimeout> | null = null;
+
+function onCalendarWheel(e: WheelEvent) {
+    const scroller = scrollerRef.value;
+    if (isPhone.value || !scroller) return;
+    if (e.ctrlKey) {
+        e.preventDefault();
+        const pointerY = Math.max(0, e.clientY - scroller.getBoundingClientRect().top);
+        const anchor = (scroller.scrollTop + pointerY) / slotHeight.value;
+        const step = e.deltaMode === 1 ? 0.05 : 0.002;
+        desktopZoom.value = clampDesktopZoom(desktopZoom.value * Math.exp(-e.deltaY * step));
+        desktopZoomStored.value = desktopZoom.value;
+        fitSlotsToScreen();
+        nextTick(() => {
+            scroller.scrollTop = anchor * slotHeight.value - pointerY;
+        });
+        return;
+    }
+    if (e.deltaX === 0 || Math.abs(e.deltaX) <= Math.abs(e.deltaY)) return;
+    e.preventDefault();
+    if (horizontalWheelTimer) clearTimeout(horizontalWheelTimer);
+    horizontalWheelTimer = setTimeout(() => {
+        horizontalWheel = { delta: 0, done: false };
+    }, WHEEL_GESTURE_GAP_MS);
+    if (horizontalWheel.done) return;
+    horizontalWheel.delta += e.deltaX;
+    if (Math.abs(horizontalWheel.delta) >= WHEEL_NAVIGATION_THRESHOLD) {
+        horizontalWheel.done = true;
+        if (horizontalWheel.delta > 0) handleNext();
+        else handlePrev();
+    }
+}
+
+useEventListener(rootRef, 'wheel', onCalendarWheel, { passive: false });
+
 function onPhoneTap(target: HTMLElement, x: number, y: number) {
     // Plan items, their badges and the all-day items open with their own click handlers
     if (target.closest('[data-plan-id]') || target.closest('button')) return;
@@ -886,6 +947,48 @@ function phoneTrackedLabel(day: Dayjs): string {
 }
 
 const phoneDayView = computed(() => isPhone.value && activeView.value === 'timeGridDay');
+
+// Fork: the phone day view pages like Google Calendar: while swiping, the whole day (date, hours, columns) moves
+// as one page, with the previous and the next day attached to its sides. Their data is already loaded (the
+// calendar fetches one period before and after).
+const peekDays = computed<Dayjs[]>(() => {
+    if (!phoneDayView.value || (swipeOffset.value === 0 && !swipeAnimating.value)) return [];
+    const day = viewDays.value[0]!;
+    return [day.subtract(1, 'day'), day.add(1, 'day')];
+});
+const emptyIdSet = new Set<string>();
+const peekPages = computed(() =>
+    peekDays.value.map((day, index) => ({
+        day,
+        dayStr: day.format('YYYY-MM-DD'),
+        side: index === 0 ? -1 : 1,
+    }))
+);
+const { eventsByDay: peekEventsByDay } = useCalendarEvents({
+    timeEntries: () => props.timeEntries,
+    projects: () => props.projects,
+    clients: () => props.clients,
+    tasks: () => props.tasks,
+    calendarSettings,
+    viewDays: peekDays,
+    currentTime,
+    cssBackground,
+    minutesToPixels,
+    timeToMinutesFromMidnight,
+});
+const { eventsByDay: peekPlanEventsByDay } = usePlanEvents({
+    planItems: () => props.planItems ?? [],
+    planCalendars: () => props.planCalendars ?? [],
+    projects: () => props.projects,
+    tasks: () => props.tasks,
+    calendarSettings,
+    viewDays: peekDays,
+    currentTime,
+    cssBackground,
+    minutesToPixels,
+    timeToMinutesFromMidnight,
+    overrides: planOverrides,
+});
 // ------------------------------------------------------------------------------
 
 const {
@@ -1342,134 +1445,281 @@ function getEventDurationSeconds(dayEvent: DayEvent, dayStr: string): number {
                         @pointerdown.capture="onPhonePointerDownCapture">
                         <div
                             class="fc-header-scroll flex border-b border-border shrink-0 sticky top-0 z-10 bg-default-background">
-                            <div
-                                class="shrink-0 bg-default-background border-r border-border relative z-10"
-                                :class="{ 'border-r-transparent': isPhone }"
-                                :style="{
-                                    width: TIME_AXIS_WIDTH + 'px',
-                                    minWidth: TIME_AXIS_WIDTH + 'px',
-                                }">
-                                <!-- Fork: Google Calendar puts the date of the day view here -->
+                            <!-- Fork: on phones the header moves with the day while swiping (Google Calendar style) -->
+                            <div class="relative flex flex-1 min-w-0" :style="swipeStyle">
                                 <div
-                                    v-if="phoneDayView"
-                                    class="flex flex-col items-center pt-1.5 pb-1"
-                                    data-testid="calendar_mobile_day_label">
-                                    <span
-                                        class="text-xs font-medium"
-                                        :class="
-                                            isToday(viewDays[0]!)
-                                                ? 'text-[#8ab4f8]'
-                                                : 'text-muted-foreground'
-                                        "
-                                        >{{ viewDays[0]!.format('ddd') }}</span
-                                    >
-                                    <span
-                                        class="mt-0.5 flex h-9 w-9 items-center justify-center rounded-full text-lg font-medium"
-                                        :class="
-                                            isToday(viewDays[0]!)
-                                                ? 'bg-[#8ab4f8] text-[#062e6f]'
-                                                : 'text-text-primary'
-                                        "
-                                        >{{ viewDays[0]!.date() }}</span
-                                    >
-                                </div>
-                            </div>
-                            <div
-                                class="grid flex-1 min-w-0"
-                                :style="{
-                                    gridTemplateColumns:
-                                        'repeat(' + viewDays.length + ', minmax(0, 1fr))',
-                                    ...swipeStyle,
-                                }">
-                                <div
-                                    v-for="day in viewDays"
-                                    :key="day.format('YYYY-MM-DD')"
-                                    class="fc-col-header-cell min-w-0 border-r border-border bg-default-background text-center"
-                                    :class="{
-                                        'bg-secondary': isToday(day) && !isPhone,
-                                        'fc-day-today': isToday(day),
-                                        'px-2 py-3': !isPhone,
-                                        'px-1 py-1.5 border-r-transparent': isPhone,
-                                    }"
-                                    :data-date="day.format('YYYY-MM-DD')">
-                                    <!-- Fork: phone header, Google Calendar style -->
+                                    class="shrink-0 bg-default-background border-r border-border relative z-10"
+                                    :class="{ 'border-r-transparent': isPhone }"
+                                    :style="{
+                                        width: TIME_AXIS_WIDTH + 'px',
+                                        minWidth: TIME_AXIS_WIDTH + 'px',
+                                    }">
+                                    <!-- Fork: Google Calendar puts the date of the day view here -->
                                     <div
                                         v-if="phoneDayView"
-                                        class="text-left text-xs text-muted-foreground pt-1"
-                                        data-testid="day_duration_summary_phone">
-                                        {{ phoneTrackedLabel(day) }}
-                                    </div>
-                                    <div
-                                        v-else-if="isPhone"
-                                        class="flex flex-col items-center leading-none">
+                                        class="flex flex-col items-center pt-1.5 pb-1"
+                                        data-testid="calendar_mobile_day_label">
                                         <span
-                                            class="text-[0.6875rem] font-medium"
+                                            class="text-xs font-medium"
                                             :class="
-                                                isToday(day)
+                                                isToday(viewDays[0]!)
                                                     ? 'text-[#8ab4f8]'
                                                     : 'text-muted-foreground'
                                             "
-                                            >{{ day.format('ddd') }}</span
+                                            >{{ viewDays[0]!.format('ddd') }}</span
                                         >
                                         <span
-                                            class="mt-0.5 flex h-7 w-7 items-center justify-center rounded-full text-sm font-medium"
+                                            class="mt-0.5 flex h-9 w-9 items-center justify-center rounded-full text-lg font-medium"
                                             :class="
-                                                isToday(day)
+                                                isToday(viewDays[0]!)
                                                     ? 'bg-[#8ab4f8] text-[#062e6f]'
                                                     : 'text-text-primary'
                                             "
-                                            >{{ day.date() }}</span
+                                            >{{ viewDays[0]!.date() }}</span
                                         >
                                     </div>
-                                    <FullCalendarDayHeader
-                                        v-else
-                                        :date="day"
-                                        :is-today="isToday(day)"
-                                        :total-seconds="dailyTotals[day.format('YYYY-MM-DD')] || 0"
-                                        :break-seconds="
-                                            dailyBreakTotals[day.format('YYYY-MM-DD')] || 0
-                                        " />
+                                </div>
+                                <div
+                                    class="grid flex-1 min-w-0"
+                                    :style="{
+                                        gridTemplateColumns:
+                                            'repeat(' + viewDays.length + ', minmax(0, 1fr))',
+                                    }">
                                     <div
-                                        v-if="showPlan && showTracked"
-                                        class="grid-cols-2 text-[0.625rem] uppercase tracking-wide text-muted-foreground mt-1 -mb-2"
-                                        :class="[
-                                            activeView === 'timeGridDay'
-                                                ? 'grid'
-                                                : 'hidden sm:grid',
-                                            isPhone ? 'mt-1 mb-0' : '',
-                                        ]"
-                                        data-testid="plan_column_labels">
-                                        <span>Plan</span>
-                                        <span>Tracked</span>
+                                        v-for="day in viewDays"
+                                        :key="day.format('YYYY-MM-DD')"
+                                        class="fc-col-header-cell min-w-0 border-r border-border bg-default-background text-center"
+                                        :class="{
+                                            'bg-secondary': isToday(day) && !isPhone,
+                                            'fc-day-today': isToday(day),
+                                            'px-2 py-3': !isPhone,
+                                            'px-1 py-1.5 border-r-transparent': isPhone,
+                                        }"
+                                        :data-date="day.format('YYYY-MM-DD')">
+                                        <!-- Fork: phone header, Google Calendar style -->
+                                        <div
+                                            v-if="phoneDayView"
+                                            class="text-left text-xs text-muted-foreground pt-1"
+                                            data-testid="day_duration_summary_phone">
+                                            {{ phoneTrackedLabel(day) }}
+                                        </div>
+                                        <div
+                                            v-else-if="isPhone"
+                                            class="flex flex-col items-center leading-none">
+                                            <span
+                                                class="text-[0.6875rem] font-medium"
+                                                :class="
+                                                    isToday(day)
+                                                        ? 'text-[#8ab4f8]'
+                                                        : 'text-muted-foreground'
+                                                "
+                                                >{{ day.format('ddd') }}</span
+                                            >
+                                            <span
+                                                class="mt-0.5 flex h-7 w-7 items-center justify-center rounded-full text-sm font-medium"
+                                                :class="
+                                                    isToday(day)
+                                                        ? 'bg-[#8ab4f8] text-[#062e6f]'
+                                                        : 'text-text-primary'
+                                                "
+                                                >{{ day.date() }}</span
+                                            >
+                                        </div>
+                                        <FullCalendarDayHeader
+                                            v-else
+                                            :date="day"
+                                            :is-today="isToday(day)"
+                                            :total-seconds="
+                                                dailyTotals[day.format('YYYY-MM-DD')] || 0
+                                            "
+                                            :break-seconds="
+                                                dailyBreakTotals[day.format('YYYY-MM-DD')] || 0
+                                            " />
+                                        <div
+                                            v-if="showPlan && showTracked"
+                                            class="grid-cols-2 text-[0.625rem] uppercase tracking-wide text-muted-foreground mt-1 -mb-2"
+                                            :class="[
+                                                activeView === 'timeGridDay'
+                                                    ? 'grid'
+                                                    : 'hidden sm:grid',
+                                                isPhone ? 'mt-1 mb-0' : '',
+                                            ]"
+                                            data-testid="plan_column_labels">
+                                            <span>Plan</span>
+                                            <span>Tracked</span>
+                                        </div>
+                                        <div
+                                            v-if="showPlan && planHasAllDayItems"
+                                            class="mt-2 -mb-1 space-y-0.5 text-left min-h-[1.25rem]"
+                                            data-testid="plan_all_day_row">
+                                            <button
+                                                v-for="allDayEvent in planAllDayByDay[
+                                                    day.format('YYYY-MM-DD')
+                                                ] || []"
+                                                :key="allDayEvent.id"
+                                                type="button"
+                                                class="block w-full truncate rounded-sm border-l-[3px] px-1 text-left text-2xs leading-5 text-foreground"
+                                                :style="{
+                                                    backgroundColor: allDayEvent.backgroundColor,
+                                                    borderColor: allDayEvent.borderColor,
+                                                }"
+                                                :title="allDayEvent.item.title"
+                                                :data-plan-id="allDayEvent.id"
+                                                data-testid="plan_all_day_item"
+                                                @click="openPlanItem(allDayEvent.item)">
+                                                {{ allDayEvent.item.title }}
+                                            </button>
+                                        </div>
                                     </div>
+                                </div>
+                                <!-- Fork: headers of the previous and the next day, attached while swiping -->
+                                <div
+                                    v-for="page in peekPages"
+                                    :key="'peek-header-' + page.dayStr"
+                                    class="absolute inset-y-0 w-full flex bg-default-background pointer-events-none border-border"
+                                    :class="page.side < 0 ? 'border-r' : 'border-l'"
+                                    :style="{ left: page.side * 100 + '%' }"
+                                    data-testid="calendar_peek_header">
                                     <div
-                                        v-if="showPlan && planHasAllDayItems"
-                                        class="mt-2 -mb-1 space-y-0.5 text-left min-h-[1.25rem]"
-                                        data-testid="plan_all_day_row">
-                                        <button
-                                            v-for="allDayEvent in planAllDayByDay[
-                                                day.format('YYYY-MM-DD')
-                                            ] || []"
-                                            :key="allDayEvent.id"
-                                            type="button"
-                                            class="block w-full truncate rounded-sm border-l-[3px] px-1 text-left text-2xs leading-5 text-foreground"
-                                            :style="{
-                                                backgroundColor: allDayEvent.backgroundColor,
-                                                borderColor: allDayEvent.borderColor,
-                                            }"
-                                            :title="allDayEvent.item.title"
-                                            :data-plan-id="allDayEvent.id"
-                                            data-testid="plan_all_day_item"
-                                            @click="openPlanItem(allDayEvent.item)">
-                                            {{ allDayEvent.item.title }}
-                                        </button>
+                                        class="shrink-0 flex flex-col items-center pt-1.5 pb-1"
+                                        :style="{
+                                            width: TIME_AXIS_WIDTH + 'px',
+                                            minWidth: TIME_AXIS_WIDTH + 'px',
+                                        }">
+                                        <span
+                                            class="text-xs font-medium"
+                                            :class="
+                                                isToday(page.day)
+                                                    ? 'text-[#8ab4f8]'
+                                                    : 'text-muted-foreground'
+                                            "
+                                            >{{ page.day.format('ddd') }}</span
+                                        >
+                                        <span
+                                            class="mt-0.5 flex h-9 w-9 items-center justify-center rounded-full text-lg font-medium"
+                                            :class="
+                                                isToday(page.day)
+                                                    ? 'bg-[#8ab4f8] text-[#062e6f]'
+                                                    : 'text-text-primary'
+                                            "
+                                            >{{ page.day.date() }}</span
+                                        >
+                                    </div>
+                                    <div class="flex-1 min-w-0 px-1 py-1.5">
+                                        <div class="text-left text-xs text-muted-foreground pt-1">
+                                            {{ phoneTrackedLabel(page.day) }}
+                                        </div>
+                                        <div
+                                            v-if="showPlan && showTracked"
+                                            class="grid grid-cols-2 text-center text-[0.625rem] uppercase tracking-wide text-muted-foreground mt-1">
+                                            <span>Plan</span>
+                                            <span>Tracked</span>
+                                        </div>
                                     </div>
                                 </div>
                             </div>
                         </div>
 
                         <div ref="scrollerRef" class="fc-scroller">
-                            <div class="flex min-w-0">
+                            <!-- Fork: on phones the hours and the columns move with the day while swiping -->
+                            <div class="relative flex min-w-0" :style="swipeStyle">
+                                <!-- Fork: the previous and the next day, attached while swiping. Read-only. -->
+                                <div
+                                    v-for="page in peekPages"
+                                    :key="'peek-body-' + page.dayStr"
+                                    class="absolute top-0 w-full flex bg-default-background pointer-events-none border-border"
+                                    :class="page.side < 0 ? 'border-r' : 'border-l'"
+                                    :style="{
+                                        left: page.side * 100 + '%',
+                                        height: totalGridHeight + 'px',
+                                    }"
+                                    data-testid="calendar_peek_body">
+                                    <div
+                                        class="shrink-0 relative"
+                                        :style="{
+                                            width: TIME_AXIS_WIDTH + 'px',
+                                            minWidth: TIME_AXIS_WIDTH + 'px',
+                                        }">
+                                        <div
+                                            v-for="(slot, slotIndex) in slots"
+                                            :key="slot.time"
+                                            class="relative"
+                                            :style="{ height: slotHeight + 'px' }">
+                                            <span
+                                                v-if="slot.isHour && slotIndex > 0"
+                                                class="absolute right-2 top-0 -translate-y-1/2 text-xs text-muted-foreground leading-none"
+                                                >{{ formatSlotLabel(slot.minutes / 60) }}</span
+                                            >
+                                        </div>
+                                    </div>
+                                    <div class="flex-1 min-w-0 relative">
+                                        <div
+                                            v-for="slot in slots"
+                                            :key="'peek-lane-' + slot.time"
+                                            class="border-t border-border box-border"
+                                            :class="{ 'border-t-transparent': !slot.isHour }"
+                                            :style="{ height: slotHeight + 'px' }"></div>
+                                        <div
+                                            class="absolute inset-0 grid min-w-0"
+                                            :style="{ gridTemplateColumns: dayGridTemplate }">
+                                            <PlanDayColumn
+                                                v-if="showPlan"
+                                                :day-str="page.dayStr"
+                                                :total-grid-height="totalGridHeight"
+                                                :day-events="peekPlanEventsByDay[page.dayStr] || []"
+                                                :active-item-id="null"
+                                                :highlighted-ids="emptyIdSet"
+                                                :has-highlight="false"
+                                                :show-selection="false"
+                                                :selection-top="0"
+                                                :selection-height="0"
+                                                :show-now-indicator="
+                                                    !showTracked &&
+                                                    isToday(page.day) &&
+                                                    nowIndicatorTop >= 0
+                                                "
+                                                :now-indicator-top="nowIndicatorTop"
+                                                :format-time="formatPlanTime" />
+                                            <CalendarDayColumn
+                                                v-if="showTracked"
+                                                :day-str="page.dayStr"
+                                                :total-grid-height="totalGridHeight"
+                                                :has-activity-status="false"
+                                                :day-events="peekEventsByDay[page.dayStr] || []"
+                                                :get-event-style="getEventStyle"
+                                                :get-event-opacity-class="getEventOpacityClass"
+                                                :get-event-duration-seconds="
+                                                    getEventDurationSeconds
+                                                "
+                                                :is-dragging="false"
+                                                :drag-event-id="null"
+                                                :drag-preview="undefined"
+                                                :resize-event-id="null"
+                                                :resize-cross-day-preview="undefined"
+                                                :show-now-indicator="
+                                                    isToday(page.day) && nowIndicatorTop >= 0
+                                                "
+                                                :now-indicator-top="nowIndicatorTop"
+                                                :activity-boxes="[]"
+                                                :get-activity-box-label="getActivityBoxLabel"
+                                                :get-activity-box-activities="
+                                                    getActivityBoxActivities
+                                                "
+                                                :get-activity-percentage="getActivityPercentage"
+                                                :get-activity-text="getActivityText"
+                                                :get-top-activity="getTopActivity"
+                                                :is-day-view="true"
+                                                :show-selection="false"
+                                                :is-selection-start="false"
+                                                :is-selection-intermediate="false"
+                                                :is-selection-end="false"
+                                                :selection-top="0"
+                                                :selection-height="0"
+                                                :selection-end-top="0"
+                                                :selection-end-height="0" />
+                                        </div>
+                                    </div>
+                                </div>
                                 <div
                                     class="shrink-0 bg-default-background border-r border-border relative z-10"
                                     :class="{ 'border-r-transparent': isPhone }"
@@ -1505,7 +1755,6 @@ function getEventDurationSeconds(dayEvent: DayEvent, dayStr: string): number {
                                 <div
                                     ref="gridAreaRef"
                                     class="flex-1 min-w-0 relative isolate"
-                                    :style="swipeStyle"
                                     @pointerdown="guardedSlotPointerDown($event)"
                                     @pointerover="onGridPointerOver"
                                     @pointerout="onGridPointerOut">
@@ -1863,6 +2112,11 @@ function getEventDurationSeconds(dayEvent: DayEvent, dayStr: string): number {
 .fc-phone,
 .fc-phone .fc-scroller {
     touch-action: pan-y;
+}
+/* Fork: the neighbour days of the phone pager sit beside the day, outside the visible area */
+.fc-phone .fc-scroller,
+.fc-phone .fc-header-scroll {
+    overflow-x: hidden;
 }
 .fc-scroller {
     overflow-y: auto;
