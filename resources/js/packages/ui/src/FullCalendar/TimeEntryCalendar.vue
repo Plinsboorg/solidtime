@@ -954,12 +954,13 @@ function phoneTrackedLabel(day: Dayjs): string {
     );
 }
 
+/** Short "1h 30m" form: a month cell is narrow */
 function formatMonthDuration(seconds: number): string {
-    return formatHumanReadableDuration(
-        seconds,
-        organization?.value?.interval_format,
-        organization?.value?.number_format
-    );
+    const totalMinutes = Math.round(seconds / 60);
+    const h = Math.floor(totalMinutes / 60);
+    const m = totalMinutes % 60;
+    if (h === 0) return `${m}m`;
+    return m === 0 ? `${h}h` : `${h}h ${m}m`;
 }
 
 /** Fork: a tap on a day of the month view opens that day */
